@@ -1,0 +1,212 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join, relative, resolve, dirname } from 'node:path';
+
+import { computeThermalRisk, build24HourCurve } from '../src/engine/thermal-risk.js';
+import { buildAncTimeline, evaluateRedFlags, respiratoryExposureIndex } from '../src/engine/neutropenia.js';
+import { runDemo, computeFeatures, predictProbability } from '../src/engine/ml-triage.js';
+import { PRESETS, getPreset } from '../src/engine/presets.js';
+import { buildCsv, buildJsonReport, buildHandoffHtml, BOUNDARY_STATEMENT } from '../src/engine/export.js';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+// Forbidden patterns are assembled from parts so this file never literally
+// contains the strings it scans for.
+const FORBIDDEN_RANDOM = 'Math' + '.random';
+const FORBIDDEN_PATH = '/User' + 's/';
+const EM_DASH = '\u2014';
+const EN_DASH = '\u2013';
+
+function walk(dir, out = []) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === '.git') {
+      continue;
+    }
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walk(full, out);
+    } else {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+const ALL_FILES = walk(ROOT);
+const readRoot = (rel) => readFileSync(join(ROOT, rel), 'utf8');
+
+test('no file in the repository calls the platform random generator', () => {
+  const violators = ALL_FILES.filter((f) => readFileSync(f, 'utf8').includes(FORBIDDEN_RANDOM));
+  assert.deepEqual(violators.map((f) => relative(ROOT, f)), []);
+});
+
+test('no file in the repository contains an absolute home directory path', () => {
+  const violators = ALL_FILES.filter((f) => readFileSync(f, 'utf8').includes(FORBIDDEN_PATH));
+  assert.deepEqual(violators.map((f) => relative(ROOT, f)), []);
+});
+
+test('no documentation or UI file contains em or en dashes', () => {
+  const targets = ALL_FILES.filter((f) =>
+    /\.(md|html|css|js|mjs|webmanifest)$/.test(f) || f.endsWith('LICENSE')
+  );
+  const violators = targets.filter((f) => {
+    const content = readFileSync(f, 'utf8');
+    return content.includes(EM_DASH) || content.includes(EN_DASH);
+  });
+  assert.deepEqual(violators.map((f) => relative(ROOT, f)), []);
+});
+
+test('runtime files contain no external URLs', () => {
+  const runtime = ALL_FILES.filter((f) => {
+    const rel = relative(ROOT, f);
+    return (
+      rel === 'index.html' ||
+      rel === 'styles.css' ||
+      rel === 'sw.js' ||
+      rel === 'manifest.webmanifest' ||
+      rel.startsWith('src/')
+    );
+  });
+  const pattern = new RegExp('http' + 's?' + ':' + '//', 'i');
+  const violators = runtime.filter((f) => pattern.test(readFileSync(f, 'utf8')));
+  assert.deepEqual(violators.map((f) => relative(ROOT, f)), []);
+});
+
+test('.nojekyll exists and is exactly 0 bytes', () => {
+  const stat = statSync(join(ROOT, '.nojekyll'));
+  assert.equal(stat.size, 0);
+});
+
+test('LICENSE is the MIT license', () => {
+  const license = readRoot('LICENSE');
+  assert.ok(license.includes('MIT License'));
+  assert.ok(license.includes('Permission is hereby granted'));
+});
+
+test('package.json declares module type and zero dependencies', () => {
+  const pkg = JSON.parse(readRoot('package.json'));
+  assert.equal(pkg.type, 'module');
+  assert.ok(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0);
+});
+
+test('service worker cache names use the oncowarmth-v1 prefix', () => {
+  const sw = readRoot('sw.js');
+  assert.ok(sw.includes('oncowarmth-v1'));
+  const cacheNames = sw.match(/'oncowarmth-[^']*'/g) || [];
+  assert.ok(cacheNames.length >= 1);
+  for (const name of cacheNames) {
+    assert.ok(name.startsWith("'oncowarmth-v1"), 'bad cache name ' + name);
+  }
+});
+
+test('the educational boundary appears in the UI banner, README, and exports', () => {
+  const index = readRoot('index.html').toLowerCase();
+  assert.ok(index.includes('not a medical device'));
+  assert.ok(index.includes('oncology care team'));
+  const readme = readRoot('README.md').toLowerCase();
+  assert.ok(readme.includes('not a medical device'));
+  const pack = readRoot('DEVPOST_SUBMISSION_PACK.md').toLowerCase();
+  assert.ok(pack.includes('not a medical device'));
+  assert.ok(BOUNDARY_STATEMENT.includes('not a medical device'));
+});
+
+test('index.html loads the app as an ES module and links the manifest', () => {
+  const index = readRoot('index.html');
+  assert.ok(index.includes('type="module"'));
+  assert.ok(index.includes('./src/app.js'));
+  assert.ok(index.includes('manifest.webmanifest'));
+  assert.ok(index.includes('./styles.css'));
+});
+
+test('index.html includes the large-text toggle, theme toggle, and demo controls', () => {
+  const index = readRoot('index.html');
+  for (const id of ['large-text-toggle', 'theme-toggle', 'demo-start', 'demo-dock', 'demo-reset', 'print-area']) {
+    assert.ok(index.includes('id="' + id + '"'), 'missing #' + id);
+  }
+});
+
+test('styles.css includes reduced-motion, large-text, hidden, and print rules', () => {
+  const css = readRoot('styles.css');
+  assert.ok(css.includes('prefers-reduced-motion'));
+  assert.ok(css.includes('large-text'));
+  assert.ok(css.includes('[hidden]'));
+  assert.ok(css.includes('@media print'));
+  assert.ok(css.includes('focus-visible'));
+});
+
+// ---------- End-to-end determinism ----------
+
+function fullPipeline(presetId) {
+  const preset = getPreset(presetId);
+  const thermal = computeThermalRisk(preset.thermal);
+  const timeline = buildAncTimeline(preset.neutropenia.cycleLength, { cycleCount: preset.neutropenia.cycleCount });
+  const exposure = respiratoryExposureIndex(preset.neutropenia);
+  const redFlags = evaluateRedFlags(preset.symptoms);
+  const curve = build24HourCurve(preset.thermal);
+  const demo = runDemo();
+  const features = computeFeatures({
+    tempF: preset.symptoms.tempF,
+    cycleDay: preset.thermal.cycleDay,
+    windChillF: thermal.windChillF,
+    crowdDensity: preset.neutropenia.crowdDensity,
+    maskTier: preset.neutropenia.maskTier,
+    anc: timeline[preset.thermal.cycleDay - 1].anc
+  });
+  const escalationProbability = predictProbability(demo.model, features);
+  const state = {
+    generatedAt: '2027-01-04T12:00:00.000Z',
+    preset: { id: preset.id, name: preset.name, regimen: preset.regimen },
+    thermalRisk: thermal,
+    neutropenia: { notice: 'illustrative', exposureIndex: exposure, redFlags },
+    mlDemo: { notice: demo.notice, trainSize: demo.trainSize, testSize: demo.testSize, metrics: demo.metrics, baseline: demo.baseline },
+    logEntries: [{ timestamp: '2027-01-04T09:00:00.000Z', tempF: preset.symptoms.tempF, symptom: 'None', note: '', triage: redFlags.urgent }]
+  };
+  return {
+    thermal,
+    timeline,
+    exposure,
+    redFlags,
+    curve,
+    escalationProbability,
+    csv: buildCsv(state.logEntries),
+    json: buildJsonReport(state),
+    handoff: buildHandoffHtml(state)
+  };
+}
+
+for (const preset of PRESETS) {
+  test('full pipeline is deterministic for preset ' + preset.id, () => {
+    const a = fullPipeline(preset.id);
+    const b = fullPipeline(preset.id);
+    assert.equal(JSON.stringify(a.thermal), JSON.stringify(b.thermal));
+    assert.equal(JSON.stringify(a.timeline), JSON.stringify(b.timeline));
+    assert.equal(JSON.stringify(a.curve), JSON.stringify(b.curve));
+    assert.equal(a.escalationProbability, b.escalationProbability);
+    assert.equal(a.csv, b.csv);
+    assert.equal(a.json, b.json);
+    assert.equal(a.handoff, b.handoff);
+  });
+
+  test('full pipeline outputs stay in valid ranges for preset ' + preset.id, () => {
+    const r = fullPipeline(preset.id);
+    assert.ok(r.thermal.score >= 0 && r.thermal.score <= 100);
+    assert.ok(r.exposure.index >= 0 && r.exposure.index <= 100);
+    assert.ok(r.escalationProbability >= 0 && r.escalationProbability <= 1);
+    assert.equal(r.curve.length, 24);
+    assert.equal(r.timeline.length, preset.neutropenia.cycleLength);
+  });
+}
+
+test('ML demo metrics are identical across independent runs', () => {
+  const a = runDemo();
+  const b = runDemo();
+  assert.equal(JSON.stringify(a.metrics), JSON.stringify(b.metrics));
+  assert.ok(a.metrics.auc > 0.85);
+});
+
+test('all four presets produce distinct thermal risk scores', () => {
+  const scores = PRESETS.map((p) => computeThermalRisk(p.thermal).score);
+  assert.equal(new Set(scores).size, PRESETS.length);
+});

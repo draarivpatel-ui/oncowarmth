@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OncoWarmth - Winter Comfort Companion for Oncology</title>
+  <meta name="description" content="OncoWarmth is an offline-first educational self-tracking and winter-comfort planning companion for people undergoing oncology treatment. Not a medical device.">
+  <meta name="theme-color" content="#9c4423">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="manifest" href="./manifest.webmanifest">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="brand">
+      <h1>OncoWarmth</h1>
+      <p class="tagline">Winter comfort and self-tracking companion for oncology treatment days</p>
+    </div>
+    <div class="header-controls">
+      <button type="button" id="theme-toggle" class="btn btn-ghost" aria-pressed="false">Dark theme</button>
+      <button type="button" id="large-text-toggle" class="btn btn-ghost" aria-pressed="false">Large-text caregiver mode</button>
+      <button type="button" id="demo-start" class="btn btn-primary">Start guided demo</button>
+    </div>
+  </header>
+
+  <section id="boundary-banner" class="boundary-banner" role="note" aria-label="Educational boundary">
+    <strong>Educational use only.</strong>
+    OncoWarmth is an educational self-tracking and winter-comfort planning companion. It is
+    <strong>not a medical device</strong>, not a diagnostic tool, and <strong>never replaces your
+    oncology care team</strong>. Always contact your care team with medical questions or concerns.
+  </section>
+
+  <main id="main">
+    <section id="preset-section" class="card" aria-labelledby="preset-heading">
+      <h2 id="preset-heading"><span class="step-number">1</span> Choose a winter scenario</h2>
+      <div id="preset-buttons" class="preset-buttons" role="group" aria-label="Curated patient personas"></div>
+      <p id="preset-summary" class="preset-summary"></p>
+    </section>
+
+    <section id="inputs-section" class="card" aria-labelledby="inputs-heading">
+      <h2 id="inputs-heading"><span class="step-number">2</span> Winter conditions and treatment cycle</h2>
+      <form id="inputs-form">
+        <fieldset>
+          <legend>Weather and cycle</legend>
+          <div class="field-grid">
+            <label for="input-temp">Air temperature (F)
+              <input type="number" id="input-temp" name="temp" step="0.1" min="-40" max="120" value="28">
+            </label>
+            <label for="input-wind">Wind speed (mph)
+              <input type="number" id="input-wind" name="wind" step="0.1" min="0" max="100" value="15">
+            </label>
+            <label for="input-cycle-day">Cycle day (1 to 21)
+              <input type="number" id="input-cycle-day" name="cycleDay" step="1" min="1" max="21" value="3">
+            </label>
+            <label for="input-cycle-count">Completed cycles
+              <input type="number" id="input-cycle-count" name="cycleCount" step="1" min="1" max="24" value="4">
+            </label>
+            <label for="input-cycle-length">Cycle length (days)
+              <select id="input-cycle-length" name="cycleLength">
+                <option value="14">14 days</option>
+                <option value="21" selected>21 days</option>
+              </select>
+            </label>
+            <label for="input-exposure">Outdoor exposure (minutes)
+              <input type="number" id="input-exposure" name="exposure" step="5" min="0" max="600" value="45">
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Contact exposures</legend>
+          <div class="checkbox-grid">
+            <label class="checkbox-label" for="contact-iced">
+              <input type="checkbox" id="contact-iced" name="icedDrink"> Iced or refrigerated drinks
+            </label>
+            <label class="checkbox-label" for="contact-refrigerated">
+              <input type="checkbox" id="contact-refrigerated" name="refrigeratedItem"> Handling refrigerated or frozen items
+            </label>
+            <label class="checkbox-label" for="contact-baremetal">
+              <input type="checkbox" id="contact-baremetal" name="bareMetal"> Bare metal contact (doorknobs, steering wheel, cart)
+            </label>
+            <label class="checkbox-label" for="contact-coldair">
+              <input type="checkbox" id="contact-coldair" name="coldAirInhalation"> Cold air inhalation outdoors
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Winter respiratory exposure</legend>
+          <div class="field-grid">
+            <label for="input-crowd">Indoor crowd density (0 to 100)
+              <input type="range" id="input-crowd" name="crowd" min="0" max="100" value="40">
+            </label>
+            <label for="input-ventilation">Room ventilation (0 to 100, higher is better)
+              <input type="range" id="input-ventilation" name="ventilation" min="0" max="100" value="50">
+            </label>
+            <label for="input-mask">Mask tier
+              <select id="input-mask" name="mask">
+                <option value="none">None</option>
+                <option value="surgical" selected>Surgical</option>
+                <option value="kn95">KN95/N95</option>
+              </select>
+            </label>
+            <label for="input-humidity">Indoor humidity (percent)
+              <input type="number" id="input-humidity" name="humidity" step="1" min="0" max="100" value="30">
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Current symptoms</legend>
+          <div class="field-grid">
+            <label for="input-oral-temp">Oral temperature (F)
+              <input type="number" id="input-oral-temp" name="oralTemp" step="0.1" min="90" max="110" value="98.9">
+            </label>
+          </div>
+          <div class="checkbox-grid">
+            <label class="checkbox-label" for="flag-chills">
+              <input type="checkbox" id="flag-chills" name="shakingChills"> Shaking chills or rigors
+            </label>
+            <label class="checkbox-label" for="flag-breath">
+              <input type="checkbox" id="flag-breath" name="shortnessOfBreath"> Shortness of breath
+            </label>
+            <label class="checkbox-label" for="flag-confusion">
+              <input type="checkbox" id="flag-confusion" name="confusion"> New confusion or unusual drowsiness
+            </label>
+            <label class="checkbox-label" for="flag-vomiting">
+              <input type="checkbox" id="flag-vomiting" name="persistentVomiting"> Persistent vomiting
+            </label>
+          </div>
+        </fieldset>
+      </form>
+    </section>
+
+    <section id="thermal-section" class="card" aria-labelledby="thermal-heading">
+      <h2 id="thermal-heading"><span class="step-number">3</span> Thermal Trigger Risk Index</h2>
+      <div id="thermal-result" class="result-panel" aria-live="polite"></div>
+      <h3>24-hour winter comfort and wind-chill risk curve</h3>
+      <div id="chart-24h" class="chart-container"></div>
+    </section>
+
+    <section id="neutropenia-section" class="card" aria-labelledby="neutropenia-heading">
+      <h2 id="neutropenia-heading"><span class="step-number">4</span> ANC nadir timeline and winter exposure</h2>
+      <p class="notice" id="anc-notice"></p>
+      <div id="redflag-banner" class="redflag-banner" role="alert" aria-live="assertive" hidden></div>
+      <div id="exposure-result" class="result-panel" aria-live="polite"></div>
+      <h3>Cycle ANC nadir and cold-sensitivity dual timeline</h3>
+      <div id="chart-anc" class="chart-container"></div>
+    </section>
+
+    <section id="ml-section" class="card" aria-labelledby="ml-heading">
+      <h2 id="ml-heading"><span class="step-number">5</span> On-device ML symptom-escalation demo</h2>
+      <p class="notice" id="ml-notice"></p>
+      <div id="ml-metrics" class="result-panel"></div>
+      <p id="ml-scenario-risk" class="scenario-risk" aria-live="polite"></p>
+    </section>
+
+    <section id="log-section" class="card" aria-labelledby="log-heading">
+      <h2 id="log-heading"><span class="step-number">6</span> Caregiver symptom and temperature log</h2>
+      <form id="log-form" class="log-form">
+        <label for="log-temp">Oral temperature (F)
+          <input type="number" id="log-temp" step="0.1" min="90" max="110" value="98.6" required>
+        </label>
+        <label for="log-symptom">Symptom
+          <select id="log-symptom">
+            <option value="None">None</option>
+            <option value="Chills">Chills</option>
+            <option value="Numbness or tingling">Numbness or tingling</option>
+            <option value="Pain on cold contact">Pain on cold contact</option>
+            <option value="Shortness of breath">Shortness of breath</option>
+            <option value="Vomiting">Vomiting</option>
+            <option value="Other">Other</option>
+          </select>
+        </label>
+        <label for="log-note" class="log-note-label">Note (optional)
+          <input type="text" id="log-note" maxlength="140" placeholder="For example: cold grocery aisle">
+        </label>
+        <button type="submit" class="btn btn-primary">Add log entry</button>
+      </form>
+      <div id="log-triage" class="redflag-banner" role="alert" aria-live="assertive" hidden></div>
+      <ul id="log-list" class="log-list"></ul>
+      <h3>Logged oral temperatures</h3>
+      <div id="chart-log" class="chart-container"></div>
+      <div class="export-buttons">
+        <button type="button" id="export-print" class="btn">Print clinic handoff summary</button>
+        <button type="button" id="export-csv" class="btn">Download CSV log</button>
+        <button type="button" id="export-json" class="btn">Download JSON report</button>
+        <button type="button" id="log-clear" class="btn btn-ghost">Clear log</button>
+      </div>
+    </section>
+  </main>
+
+  <aside id="demo-dock" class="demo-dock" aria-label="Guided judge demo" hidden>
+    <p id="demo-step-count" class="demo-step-count"></p>
+    <h3 id="demo-title"></h3>
+    <p id="demo-body"></p>
+    <div class="demo-buttons">
+      <button type="button" id="demo-prev" class="btn btn-ghost">Back</button>
+      <button type="button" id="demo-next" class="btn btn-primary">Next</button>
+      <button type="button" id="demo-skip" class="btn btn-ghost">Skip tour</button>
+      <button type="button" id="demo-reset" class="btn btn-ghost">Reset demo</button>
+    </div>
+  </aside>
+
+  <section id="print-area" hidden aria-hidden="true"></section>
+
+  <footer class="site-footer">
+    <p><strong>Educational use only.</strong> OncoWarmth is not a medical device or diagnostic tool and never replaces your oncology care team.</p>
+    <p>All data stays on this device. No accounts, no servers, no tracking. Released under the MIT License.</p>
+  </footer>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>

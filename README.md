@@ -1,0 +1,150 @@
+# OncoWarmth
+
+An offline-first, zero-backend educational web companion that helps people undergoing oncology treatment plan winter days safely: cold-induced peripheral neuropathy (CIPN) thermal risk, febrile neutropenia awareness, and a caregiver symptom log, all running entirely on the patient's device.
+
+Built for the **CodeTheCure Winter Hackathon: Advancing the Future of Oncology**, category **Patient Experience & Support**.
+
+> **Educational use only.** OncoWarmth is an educational self-tracking and winter-comfort planning companion. It is **not a medical device**, not a diagnostic tool, and **never replaces your oncology care team**. The ANC timeline is an illustrative textbook trajectory, not a lab measurement. The ML model is a synthetic educational demonstration trained on seeded fake data. Always contact your care team with medical questions or concerns.
+
+## Contents
+
+- [Features](#features)
+- [Quick start](#quick-start)
+- [Architecture](#architecture)
+- [How the engines work](#how-the-engines-work)
+- [Verified results](#verified-results)
+- [Tests and static checks](#tests-and-static-checks)
+- [Accessibility](#accessibility)
+- [Privacy](#privacy)
+- [License](#license)
+
+## Features
+
+1. **CIPN Thermal Risk Engine** (`src/engine/thermal-risk.js`)
+   - NWS wind chill formula (valid for T <= 50 F and wind >= 3 mph) with a continuous transition outside that domain, plus F/C and mph/km-h conversion.
+   - Post-infusion cold-sensitivity curve across cycle days 1..14: acute oxaliplatin cold hyperalgesia peaks on days 1..5 and tapers gradually, while cumulative cycle count raises baseline sensitivity.
+   - Contact-surface thermal shock risk: iced drinks, refrigerated items, bare metal (doorknobs, steering wheels, cart handles), and cold air inhalation (pharyngolaryngeal dysesthesia risk).
+   - Transparent 0-100 **Thermal Trigger Risk Index** with severity band (Low, Moderate, Elevated, High), full component breakdown, and tailored winter protection actions (insulated gloves, nose/mouth scarf buffer, warm beverage swap, pre-warmed car cabin).
+2. **Winter Febrile Neutropenia & ANC Nadir Timeline** (`src/engine/neutropenia.js`)
+   - Deterministic illustrative ANC trajectory across 14-day or 21-day cycles with the expected day 7..14 nadir trough, clearly labeled as a textbook trajectory and not a lab measurement.
+   - Winter respiratory exposure index combining indoor crowd density, room ventilation, mask tier (None, Surgical, KN95/N95), and humidity.
+   - Standard oncology red-flag evaluator: oral temp >= 100.4 F / 38.0 C, shaking chills, shortness of breath, confusion, persistent vomiting all raise an immediate **Call Oncology Triage Line Now** banner.
+3. **On-Device Trained ML Symptom-Escalation Model** (`src/engine/ml-triage.js`)
+   - Genuine in-browser L2-regularized logistic regression trained with deterministic fixed-step gradient descent on a seeded 300-patient-day synthetic winter oncology cohort (210 train / 90 held-out test, zero target leakage).
+   - Reports exact held-out ROC-AUC, Brier score, precision, recall, and F1 versus a naive majority baseline, labeled as a synthetic educational demonstration.
+4. **Curated Personas, Caregiver Log & Exports** (`src/engine/presets.js`, `src/engine/export.js`, `src/app.js`)
+   - Four realistic winter scenarios: FOLFOX Cycle 4 Cold Commute, R-CHOP Day-10 Nadir Watch, Weekly Paclitaxel Winter Errands, and Warm Recovery Day.
+   - Interactive SVG charts: 24-hour wind-chill and risk curve, cycle ANC nadir and cold-sensitivity dual timeline, and caregiver oral-temperature log chart.
+   - Caregiver symptom and oral temperature log persisted in `localStorage` with instant triage banner.
+   - Exports: printable one-page Oncology Clinic Handoff Summary, CSV log, and deterministic JSON report. Every export carries the educational boundary statement.
+5. **Guided judge demo**: a 6-step, non-blocking docked tour with a Reset Demo button.
+6. **Accessibility-first UI**: warm clinical-editorial aesthetic, light/dark themes, Large-Text Caregiver Mode (20px base), WCAG AA contrast, keyboard navigation with visible focus, `prefers-reduced-motion` support, and `[hidden] { display: none !important; }`.
+
+## Quick start
+
+No build step, no dependencies, no backend.
+
+```bash
+# Option 1: open the file directly
+open index.html
+
+# Option 2: serve locally (enables the service worker for offline use)
+python3 -m http.server 8000
+# then visit http://localhost:8000
+
+# Run the test suite (878 deterministic tests)
+npm test
+
+# Run the static hygiene checks
+npm run check
+```
+
+Requires Node.js >= 20 only for tests and checks. The app itself is plain HTML, CSS, and ES modules.
+
+## Architecture
+
+```text
+index.html              App shell and all UI copy
+styles.css              Themes, layout, print styles, accessibility rules
+manifest.webmanifest    PWA manifest
+sw.js                   Service worker (cache prefix oncowarmth-v1 only)
+.nojekyll               0-byte file for static hosts
+src/
+  app.js                UI controller (DOM wiring, guided demo, exports)
+  charts.js             Pure SVG chart builders (Node-testable)
+  storage.js            localStorage persistence with injectable backend
+  engine/
+    prng.js             Seeded mulberry32 PRNG (no platform randomness anywhere)
+    thermal-risk.js     Wind chill, sensitivity curves, risk index, 24h curve
+    neutropenia.js      ANC trajectory, exposure index, red-flag evaluator
+    ml-triage.js        Logistic regression, cohort, metrics
+    presets.js          Four curated personas
+    export.js           CSV, canonical JSON, printable handoff builders
+scripts/check.mjs       Static hygiene checker
+tests/*.test.mjs        878 deterministic Node tests
+```
+
+Hard constraints honored throughout:
+
+- Zero backend, zero build step, zero external runtime URLs.
+- Zero calls to the platform random generator anywhere; all synthetic data comes from seeded mulberry32 streams.
+- Zero em dashes or en dashes in documentation and UI copy.
+- Zero absolute home-directory paths and zero personal PII (age, school, state).
+- Service worker cache names use the `oncowarmth-v1` prefix only.
+
+## How the engines work
+
+**Wind chill.** The NWS formula `35.74 + 0.6215T - 35.75V^0.16 + 0.4275T*V^0.16` (T in F, V in mph) applies for T <= 50 F and V >= 3 mph. Outside that domain the engine blends continuously back to the air temperature, so the curve never jumps, and the result is clamped so wind chill never exceeds air temperature.
+
+**Cold sensitivity.** Acute sensitivity follows a Gaussian peaking on cycle day 3 (plateau across days 1..5, near zero by day 14). Baseline sensitivity grows 0.15 per completed cycle, capped at 0.6. The combined value is normalized to 0..1.
+
+**Risk index.** Four transparent components sum to 100 points: wind chill severity (40), post-infusion sensitivity (30), contact shock (20), and airway exposure (10). Bands: Low < 25, Moderate 25-49, Elevated 50-74, High >= 75.
+
+**ANC trajectory.** An illustrative Gaussian dip from a 3000 cells/uL baseline to a 500 cells/uL nadir on day 9 (14-day cycles) or day 10 (21-day cycles), recovering toward baseline. Always labeled illustrative.
+
+**Exposure index.** Weighted sum (0..100) of crowd density (35%), poor ventilation (25%), mask gap (25%), and dry air below 40% humidity (15%).
+
+**ML demo.** Six features (fever magnitude, nadir proximity, wind severity, crowd density, mask protection, low ANC) feed an L2-regularized logistic regression trained for 4000 fixed-step gradient descent iterations. Features are standardized using training-split statistics only. Labels come from a fixed ground-truth logistic process plus seeded Bernoulli sampling, so the entire run is reproducible.
+
+## Verified results
+
+Measured by running the engines on the four curated presets (see `tests/presets.test.mjs` and `tests/hygiene.test.mjs`):
+
+| Persona | Thermal Risk | Band | Wind chill | ANC nadir (illustrative) | Exposure index | Red flags | ML escalation estimate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| FOLFOX Cycle 4 Cold Commute | 68.3 | Elevated | 16.5 F | 500 cells/uL, day 9 (14-day) | 44.0 | none | 5.4% |
+| R-CHOP Day-10 Nadir Watch | 26.3 | Moderate | 27.3 F | 500 cells/uL, day 10 (21-day) | 70.9 | fever + chills (urgent banner) | 99.7% |
+| Weekly Paclitaxel Winter Errands | 54.4 | Elevated | 23.7 F | 500 cells/uL, day 9 (14-day) | 37.9 | none | 1.6% |
+| Warm Recovery Day | 6.4 | Low | 44.2 F | 500 cells/uL, day 10 (21-day) | 32.8 | none | 8.4% |
+
+Held-out ML metrics (90 test patient-days, seed 20270105) versus the naive majority baseline:
+
+| Metric | This model | Majority baseline |
+| --- | --- | --- |
+| ROC-AUC | 0.9149 | 0.5000 |
+| Brier score | 0.1150 | 0.2480 |
+| Precision | 0.8293 | 0.0000 |
+| Recall | 0.8293 | 0.0000 |
+| F1 | 0.8293 | 0.0000 |
+| Accuracy | 0.8444 | 0.5444 |
+
+## Tests and static checks
+
+- `npm test` runs **878 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, sensitivity curve shape, risk index bounds and monotonicity in temperature, wind, and cycle count, ANC curve bounds and nadir placement, the 100.4 F / 38.0 C fever threshold, exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs), all four presets, CSV/JSON/printable exports, chart math, storage behavior, PRNG reference sequences, and full-pipeline determinism.
+- `npm run check` runs **38 static checks** (`scripts/check.mjs`): syntax check on every JS/MJS file, zero external runtime URLs, zero platform random calls, zero absolute home paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, package.json contract, manifest validity, service worker cache prefix, boundary statement presence, and ES module named-import verification (40 named imports verified across 9 modules).
+
+## Accessibility
+
+- Semantic landmarks, skip link, labeled form controls, `aria-live` result regions, and `role="alert"` triage banners.
+- Visible `:focus-visible` outlines on all interactive elements; full keyboard operability.
+- Light and dark themes with WCAG AA contrast pairs; Large-Text Caregiver Mode raises the base font to 20px.
+- `prefers-reduced-motion: reduce` disables transitions and smooth scrolling; the guided demo respects it.
+- Charts carry `role="img"` with descriptive `aria-label` and `<title>`.
+
+## Privacy
+
+All data stays on the device. The only persistence is `localStorage` (caregiver log, theme, and large-text preference). There are no accounts, no servers, no analytics, and no network requests after the initial page load (the service worker caches the app shell for offline use).
+
+## License
+
+MIT. See [LICENSE](LICENSE). Copyright (c) 2026 draarivpatel-ui.

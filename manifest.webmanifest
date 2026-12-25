@@ -1,0 +1,14 @@
+{
+  "name": "OncoWarmth",
+  "short_name": "OncoWarmth",
+  "description": "Offline-first educational winter-comfort and self-tracking companion for oncology patients. Not a medical device.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#fdf8f2",
+  "theme_color": "#9c4423",
+  "lang": "en",
+  "categories": ["health", "education", "lifestyle"],
+  "icons": []
+}

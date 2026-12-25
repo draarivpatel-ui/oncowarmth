@@ -1,0 +1,317 @@
+// On-device trained ML symptom-escalation risk model.
+//
+// A genuine in-browser L2-regularized logistic regression trained with
+// deterministic fixed-step gradient descent on a seeded 300-patient-day
+// synthetic winter oncology cohort (210 train / 90 held-out test split,
+// zero target leakage: all preprocessing statistics come from the training
+// split only).
+//
+// The UI reports exact held-out ROC-AUC, Brier score, precision, recall,
+// and F1 against a naive majority baseline. This is a synthetic educational
+// demonstration model, not a clinical instrument.
+
+import { mulberry32, shuffle } from './prng.js';
+import { clamp } from './thermal-risk.js';
+import { maskTierInfo } from './neutropenia.js';
+
+export const ML_SEED = 20270105;
+export const COHORT_SIZE = 300;
+export const TRAIN_SIZE = 210;
+export const TEST_SIZE = 90;
+export const FEATURE_NAMES = [
+  'feverMagnitude',
+  'nadirProximity',
+  'windSeverity',
+  'crowdDensity',
+  'maskProtection',
+  'ancLow'
+];
+
+export const MODEL_NOTICE =
+  'Synthetic educational demonstration model trained on-device in your browser. Not trained on real patient data. Not a clinical instrument.';
+
+export function sigmoid(z) {
+  return 1 / (1 + Math.exp(-z));
+}
+
+// Feature vector from raw scenario values.
+// raw: { tempF (oral), cycleDay, windChillF, crowdDensity, maskTier, anc }
+export function computeFeatures(raw) {
+  const fever = Math.max(0, (Number.isFinite(raw.tempF) ? raw.tempF : 98.6) - 98.6);
+  const day = Number.isFinite(raw.cycleDay) ? raw.cycleDay : 1;
+  const nadirProximity = Math.exp(-((day - 10) * (day - 10)) / 18);
+  const wcF = Number.isFinite(raw.windChillF) ? raw.windChillF : 40;
+  const windSeverity = clamp((40 - wcF) / 60, 0, 1);
+  const crowdDensity = clamp(Number.isFinite(raw.crowdDensity) ? raw.crowdDensity : 0, 0, 1);
+  const maskProtection = maskTierInfo(raw.maskTier).protection;
+  const anc = Number.isFinite(raw.anc) ? raw.anc : 3000;
+  const ancLow = clamp((1500 - anc) / 1500, 0, 1);
+  return [fever, nadirProximity, windSeverity, crowdDensity, maskProtection, ancLow];
+}
+
+// Ground-truth label process for the synthetic cohort (fixed coefficients).
+const TRUE_COEFFICIENTS = {
+  intercept: -4.6,
+  feverMagnitude: 3.2,
+  nadirProximity: 2.6,
+  windSeverity: 1.8,
+  crowdDensity: 1.6,
+  maskProtection: -2.2,
+  ancLow: 2.3
+};
+
+export function trueLogit(features) {
+  const c = TRUE_COEFFICIENTS;
+  return (
+    c.intercept +
+    c.feverMagnitude * features[0] +
+    c.nadirProximity * features[1] +
+    c.windSeverity * features[2] +
+    c.crowdDensity * features[3] +
+    c.maskProtection * features[4] +
+    c.ancLow * features[5]
+  );
+}
+
+// Seeded 300-patient-day synthetic winter oncology cohort.
+export function generateCohort(seed = ML_SEED, size = COHORT_SIZE) {
+  const rng = mulberry32(seed);
+  const rows = [];
+  for (let i = 0; i < size; i++) {
+    const tempF = 97.8 + rng() * 3.0; // 97.8 .. 100.8 F oral
+    const cycleDay = 1 + Math.floor(rng() * 21); // 1..21
+    const windChillF = -10 + rng() * 60; // -10 .. 50 F
+    const crowdDensity = rng();
+    const maskRoll = rng();
+    const maskTier = maskRoll < 0.4 ? 'none' : maskRoll < 0.8 ? 'surgical' : 'kn95';
+    const anc = 400 + rng() * 2600; // 400 .. 3000 cells/uL
+    const raw = { tempF, cycleDay, windChillF, crowdDensity, maskTier, anc };
+    const features = computeFeatures(raw);
+    const p = sigmoid(trueLogit(features));
+    const label = rng() < p ? 1 : 0;
+    rows.push({ id: i, raw, features, label });
+  }
+  return rows;
+}
+
+// Deterministic seeded train/test split (210 train / 90 held-out test).
+export function splitCohort(cohort, seed = ML_SEED, trainSize = TRAIN_SIZE) {
+  const rng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
+  const indices = shuffle(rng, cohort.map((_, i) => i));
+  const trainIdx = indices.slice(0, trainSize);
+  const testIdx = indices.slice(trainSize);
+  return {
+    train: trainIdx.map((i) => cohort[i]),
+    test: testIdx.map((i) => cohort[i]),
+    trainIdx,
+    testIdx
+  };
+}
+
+function columnStats(rows, dims) {
+  const means = [];
+  const stds = [];
+  for (let j = 0; j < dims; j++) {
+    let sum = 0;
+    for (const row of rows) {
+      sum += row.features[j];
+    }
+    const mean = sum / rows.length;
+    let sq = 0;
+    for (const row of rows) {
+      const d = row.features[j] - mean;
+      sq += d * d;
+    }
+    const std = Math.sqrt(sq / rows.length);
+    means.push(mean);
+    stds.push(std > 1e-12 ? std : 1);
+  }
+  return { means, stds };
+}
+
+// L2-regularized logistic regression trained with fixed-step full-batch
+// gradient descent. Standardization statistics come from the training rows
+// only (zero target leakage).
+export function trainLogisticRegression(trainRows, options = {}) {
+  const learningRate = Number.isFinite(options.learningRate) ? options.learningRate : 0.5;
+  const iterations = Number.isFinite(options.iterations) ? options.iterations : 4000;
+  const l2 = Number.isFinite(options.l2) ? options.l2 : 0.01;
+  const dims = trainRows[0].features.length;
+  const { means, stds } = columnStats(trainRows, dims);
+  const X = trainRows.map((row) => row.features.map((v, j) => (v - means[j]) / stds[j]));
+  const y = trainRows.map((row) => row.label);
+  const n = X.length;
+  const weights = new Array(dims).fill(0);
+  let bias = 0;
+
+  for (let it = 0; it < iterations; it++) {
+    const gradW = new Array(dims).fill(0);
+    let gradB = 0;
+    for (let i = 0; i < n; i++) {
+      let z = bias;
+      for (let j = 0; j < dims; j++) {
+        z += weights[j] * X[i][j];
+      }
+      const err = sigmoid(z) - y[i];
+      for (let j = 0; j < dims; j++) {
+        gradW[j] += err * X[i][j];
+      }
+      gradB += err;
+    }
+    for (let j = 0; j < dims; j++) {
+      weights[j] -= learningRate * (gradW[j] / n + l2 * weights[j]);
+    }
+    bias -= (learningRate * gradB) / n;
+  }
+
+  return {
+    weights: weights.slice(),
+    bias,
+    means,
+    stds,
+    learningRate,
+    iterations,
+    l2,
+    trainSize: n,
+    featureNames: FEATURE_NAMES.slice()
+  };
+}
+
+export function predictProbability(model, features) {
+  let z = model.bias;
+  for (let j = 0; j < model.weights.length; j++) {
+    z += model.weights[j] * ((features[j] - model.means[j]) / model.stds[j]);
+  }
+  return sigmoid(z);
+}
+
+export function logLoss(model, rows) {
+  let sum = 0;
+  for (const row of rows) {
+    const p = clamp(predictProbability(model, row.features), 1e-15, 1 - 1e-15);
+    sum += row.label === 1 ? -Math.log(p) : -Math.log(1 - p);
+  }
+  return sum / rows.length;
+}
+
+// ROC-AUC via the Mann-Whitney U statistic with average ranks for ties.
+export function rocAuc(scores, labels) {
+  const n = scores.length;
+  if (n === 0) {
+    return 0.5;
+  }
+  const order = scores
+    .map((s, i) => ({ s, i }))
+    .sort((a, b) => a.s - b.s || a.i - b.i);
+  const ranks = new Array(n);
+  let i = 0;
+  while (i < n) {
+    let j = i;
+    while (j + 1 < n && order[j + 1].s === order[i].s) {
+      j++;
+    }
+    const avgRank = (i + j) / 2 + 1;
+    for (let k = i; k <= j; k++) {
+      ranks[order[k].i] = avgRank;
+    }
+    i = j + 1;
+  }
+  let sumPos = 0;
+  let nPos = 0;
+  let nNeg = 0;
+  for (let k = 0; k < n; k++) {
+    if (labels[k] === 1) {
+      sumPos += ranks[k];
+      nPos++;
+    } else {
+      nNeg++;
+    }
+  }
+  if (nPos === 0 || nNeg === 0) {
+    return 0.5;
+  }
+  const u = sumPos - (nPos * (nPos + 1)) / 2;
+  return u / (nPos * nNeg);
+}
+
+export function brierScore(probs, labels) {
+  let sum = 0;
+  for (let i = 0; i < probs.length; i++) {
+    const d = probs[i] - labels[i];
+    sum += d * d;
+  }
+  return probs.length === 0 ? 0 : sum / probs.length;
+}
+
+export function classificationMetrics(probs, labels, threshold = 0.5) {
+  let tp = 0;
+  let fp = 0;
+  let tn = 0;
+  let fn = 0;
+  for (let i = 0; i < probs.length; i++) {
+    const predicted = probs[i] >= threshold ? 1 : 0;
+    if (predicted === 1 && labels[i] === 1) tp++;
+    else if (predicted === 1 && labels[i] === 0) fp++;
+    else if (predicted === 0 && labels[i] === 0) tn++;
+    else fn++;
+  }
+  const precision = tp + fp === 0 ? 0 : tp / (tp + fp);
+  const recall = tp + fn === 0 ? 0 : tp / (tp + fn);
+  const f1 = precision + recall === 0 ? 0 : (2 * precision * recall) / (precision + recall);
+  const accuracy = probs.length === 0 ? 0 : (tp + tn) / probs.length;
+  return { tp, fp, tn, fn, precision, recall, f1, accuracy };
+}
+
+// Naive majority baseline: constant probability equal to the test base rate.
+export function majorityBaseline(labels) {
+  const rate = labels.length === 0 ? 0 : labels.reduce((a, b) => a + b, 0) / labels.length;
+  const probs = labels.map(() => rate);
+  return {
+    rate,
+    auc: rocAuc(probs, labels),
+    brier: brierScore(probs, labels),
+    ...classificationMetrics(probs, labels)
+  };
+}
+
+function round4(v) {
+  return Math.round(v * 10000) / 10000;
+}
+
+// Full deterministic demo run: cohort, split, training, held-out metrics.
+export function runDemo(seed = ML_SEED) {
+  const cohort = generateCohort(seed);
+  const { train, test } = splitCohort(cohort, seed);
+  const model = trainLogisticRegression(train);
+  const testProbs = test.map((row) => predictProbability(model, row.features));
+  const testLabels = test.map((row) => row.label);
+  const metrics = {
+    auc: round4(rocAuc(testProbs, testLabels)),
+    brier: round4(brierScore(testProbs, testLabels)),
+    ...classificationMetrics(testProbs, testLabels),
+    precision: round4(classificationMetrics(testProbs, testLabels).precision),
+    recall: round4(classificationMetrics(testProbs, testLabels).recall),
+    f1: round4(classificationMetrics(testProbs, testLabels).f1),
+    accuracy: round4(classificationMetrics(testProbs, testLabels).accuracy)
+  };
+  const baselineRaw = majorityBaseline(testLabels);
+  const baseline = {
+    rate: round4(baselineRaw.rate),
+    auc: round4(baselineRaw.auc),
+    brier: round4(baselineRaw.brier),
+    precision: round4(baselineRaw.precision),
+    recall: round4(baselineRaw.recall),
+    f1: round4(baselineRaw.f1),
+    accuracy: round4(baselineRaw.accuracy)
+  };
+  return {
+    seed,
+    cohortSize: cohort.length,
+    trainSize: train.length,
+    testSize: test.length,
+    model,
+    metrics,
+    baseline,
+    notice: MODEL_NOTICE
+  };
+}
