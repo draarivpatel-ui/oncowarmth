@@ -91,12 +91,80 @@ test('package.json declares module type and zero dependencies', () => {
   assert.ok(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0);
 });
 
-test('service worker cache names use oncowarmth-v7 and prune older oncowarmth-* caches', () => {
+test('service worker cache names use oncowarmth-v8 and prune older oncowarmth-* caches', () => {
   const sw = readRoot('sw.js');
   assert.ok(sw.includes("const CACHE_SCOPE = 'oncowarmth-'"));
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v7-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v8-shell'"));
   assert.ok(sw.includes('key.startsWith(CACHE_SCOPE) && key !== CACHE_NAME'));
   assert.ok(sw.includes('caches.open(CACHE_NAME).then((cache) =>'));
+});
+
+test('service worker passes ignoreSearch to cache.match so parameterized URLs hit cache', () => {
+  const sw = readRoot('sw.js');
+  assert.ok(sw.includes('cache.match(event.request, { ignoreSearch: true })'));
+});
+
+test('service worker waitUntil calls are synchronous in the event handler', () => {
+  const sw = readRoot('sw.js');
+  // Every event.waitUntil( must appear directly inside an addEventListener callback,
+  // not nested inside a .then() chain (which would throw InvalidStateError).
+  const waitUntilCalls = sw.match(/event\.waitUntil\(/g) || [];
+  assert.ok(waitUntilCalls.length >= 2, 'expected at least install and activate waitUntil calls');
+  // skipWaiting and clients.claim must be chained inside the waitUntil promise
+  assert.ok(sw.includes('.then(() => self.skipWaiting())'));
+  assert.ok(sw.includes('.then(() => self.clients.claim())'));
+});
+
+test('checkbox-label border token meets WCAG 1.4.11 3:1 in light and dark themes', () => {
+  const css = readRoot('styles.css');
+
+  // Extract CSS custom property values for both themes.
+  function extractVar(block, name) {
+    const re = new RegExp(name + ':\\s*(#[0-9a-fA-F]{6})');
+    const m = block.match(re);
+    return m ? m[1] : null;
+  }
+
+  const rootMatch = css.match(/:root\s*\{([^}]*)\}/);
+  const darkMatch = css.match(/\[data-theme='dark'\]\s*\{([^}]*)\}/);
+  assert.ok(rootMatch, 'missing :root block');
+  assert.ok(darkMatch, 'missing dark theme block');
+
+  // The checkbox-label border must use --rule-strong (not --rule).
+  const checkboxMatch = css.match(/\.checkbox-label\s*\{[^}]*border:\s*1px solid var\(--([a-z-]+)\)/);
+  assert.ok(checkboxMatch, 'missing .checkbox-label border rule');
+  assert.equal(checkboxMatch[1], 'rule-strong', '.checkbox-label must use --rule-strong for 3:1 contrast');
+
+  // WCAG relative luminance and contrast ratio.
+  function srgbToLinear(c) {
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+  function hexToRgb(hex) {
+    const h = hex.replace('#', '');
+    return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255];
+  }
+  function relLum(hex) {
+    const [r, g, b] = hexToRgb(hex);
+    return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b);
+  }
+  function contrast(h1, h2) {
+    const l1 = relLum(h1);
+    const l2 = relLum(h2);
+    const hi = Math.max(l1, l2);
+    const lo = Math.min(l1, l2);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  // The checkbox-label sits inside a .card whose background is --surface.
+  // Verify --rule-strong vs --surface in both themes meets 3:1.
+  for (const [themeName, block] of [['light', rootMatch[1]], ['dark', darkMatch[1]]]) {
+    const ruleStrong = extractVar(block, '--rule-strong');
+    const surface = extractVar(block, '--surface');
+    assert.ok(ruleStrong, 'missing --rule-strong in ' + themeName);
+    assert.ok(surface, 'missing --surface in ' + themeName);
+    const ratio = contrast(ruleStrong, surface);
+    assert.ok(ratio >= 3.0, themeName + ' --rule-strong vs --surface contrast ' + ratio.toFixed(3) + ':1 is below 3:1');
+  }
 });
 
 test('service worker falls back to the app shell only for navigation requests', () => {

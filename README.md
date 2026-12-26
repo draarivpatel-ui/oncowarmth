@@ -61,7 +61,7 @@ No build step, no dependencies, no backend.
 python3 -m http.server 8000
 # then visit http://localhost:8000
 
-# Run the test suite (1064 deterministic tests)
+# Run the test suite (1071 deterministic tests)
 npm test
 
 # Run the static hygiene checks
@@ -76,7 +76,7 @@ Requires Node.js >= 20 only for tests and checks. The app itself is plain HTML, 
 index.html              App shell and all UI copy
 styles.css              Themes, layout, print styles, accessibility rules
 manifest.webmanifest    PWA manifest with local 192 and 512 icons
-sw.js                   Service worker (cache prefix oncowarmth-v7 only)
+sw.js                   Service worker (cache prefix oncowarmth-v8 only)
 .nojekyll               0-byte file for static hosts
 icons/                  Locally generated PNG icons (192, 512)
 src/
@@ -92,7 +92,7 @@ src/
     presets.js          Four curated personas
     export.js           CSV, canonical JSON, printable handoff builders
 scripts/check.mjs       Static hygiene checker
-tests/*.test.mjs        1064 deterministic Node tests
+tests/*.test.mjs        1071 deterministic Node tests
 ```
 
 Hard constraints honored throughout:
@@ -101,7 +101,7 @@ Hard constraints honored throughout:
 - Zero calls to the platform random generator anywhere; all synthetic data comes from seeded mulberry32 streams.
 - Zero em dashes or en dashes in documentation and UI copy.
 - Zero absolute home-directory paths and zero personal PII (age, school, state).
-- Service worker cache names use the `oncowarmth-v7` prefix only.
+- Service worker cache names use the `oncowarmth-v8` prefix only.
 
 ## How the engines work
 
@@ -172,7 +172,7 @@ The full 10-bin reliability table (bin range, count, mean predicted probability,
 
 ## Tests and static checks
 
-- `npm test` runs **1064 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, regimen-gated sensitivity curves and the oxaliplatin days 1-5 Moderate floor with always-on guidance, risk index bounds and monotonicity, ANC curve bounds and nadir placement across 7/14/21-day cycles, temperature parsing (blank to null, invalid ranges, Celsius hints, F/C conversion), the 100.4 F / 38.0 C fever threshold, tiered 911 and oncology-line guidance for all seven red flags, 24-hour logged-emergency persistence until acknowledgment, unread-notes "not assessed" exports, export contradiction prevention across CSV/JSON/handoff, ML score hiding and probability capping, honest ML baselines, exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs through the full split+train pipeline), 10-bin ECE and reliability table correctness, seeded bootstrap 95% CI determinism and containment, all four presets, CSV/JSON/printable exports, chart math, colorblind-safe chart and ribbon pattern encoding, single-live-region accessibility structure, storage behavior, PRNG reference sequences, and full-pipeline determinism.
+- `npm test` runs **1071 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, regimen-gated sensitivity curves and the oxaliplatin days 1-5 Moderate floor with always-on guidance, risk index bounds and monotonicity, ANC curve bounds and nadir placement across 7/14/21-day cycles, temperature parsing (blank to null, invalid ranges, Celsius hints, F/C conversion), the 100.4 F / 38.0 C fever threshold, tiered 911 and oncology-line guidance for all seven red flags, 24-hour logged-emergency persistence until acknowledgment, unread-notes "not assessed" exports, export contradiction prevention across CSV/JSON/handoff, ML score hiding and probability capping, honest ML baselines, exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs through the full split+train pipeline), 10-bin ECE and reliability table correctness, seeded bootstrap 95% CI determinism and containment, all four presets, CSV/JSON/printable exports, chart math, colorblind-safe chart and ribbon pattern encoding, single-live-region accessibility structure, storage behavior, PRNG reference sequences, and full-pipeline determinism.
 - `npm run check` runs **41 static checks** (`scripts/check.mjs`): syntax check on every JS/MJS file, zero external runtime URLs, zero platform random calls, zero absolute home paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, package.json contract, manifest validity, service worker cache prefix, boundary statement presence, and ES module named-import verification (59 named imports verified across 10 modules).
 
 ## Accessibility

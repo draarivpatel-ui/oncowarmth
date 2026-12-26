@@ -206,6 +206,29 @@ test('CSV neutralizes notes starting with CR then =', () => {
   assert.ok(csv.includes("'\r=1+1"));
 });
 
+test('CSV neutralizes notes starting with LF then =', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '\n=cmd', triage: false }]);
+  assert.ok(csv.includes("'\n=cmd"));
+});
+
+test('CSV neutralizes notes starting with CRLF then +', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '\r\n+1', triage: false }]);
+  assert.ok(csv.includes("'\r\n+1"));
+});
+
+test('CSV neutralizes notes starting with tab then @', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '\t@SUM', triage: false }]);
+  assert.ok(csv.includes("'\t@SUM"));
+});
+
+test('CSV keeps numeric -2.5 untouched (no apostrophe prefix)', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: -2.5, symptom: 'None', note: 'ok', triage: false }]);
+  const lines = csv.trim().split('\n');
+  const row = lines[FIRST_DATA_ROW];
+  assert.ok(row.includes(',-2.5,'));
+  assert.ok(!row.includes("'-2.5"));
+});
+
 test('CSV neutralizes notes starting with space then =', () => {
   const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: ' =HYPERLINK("http://evil.com")', triage: false }]);
   assert.ok(csv.includes("' =HYPERLINK("));

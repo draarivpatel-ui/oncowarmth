@@ -45,10 +45,10 @@ export function formatLocalTime(timestamp) {
 }
 
 // Matches string cells whose first non-whitespace character is a spreadsheet
-// formula trigger (=, +, -, @) or a tab/CR that spreadsheet apps strip before
+// formula trigger (=, +, -, @) or a tab/CR/LF that spreadsheet apps strip before
 // parsing. Numeric JavaScript values bypass this check entirely so genuine
 // numbers (including negative deltas and temperatures) stay numeric.
-const CSV_FORMULA_TRIGGER = /^[\t\r ]*[=+\-@\t\r]/;
+const CSV_FORMULA_TRIGGER = /^[\t\r\n ]*[=+\-@\t\r]/;
 
 function csvEscape(value) {
   if (typeof value === 'number') {
