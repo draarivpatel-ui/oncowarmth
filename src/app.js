@@ -580,11 +580,49 @@ function renderLog() {
   renderLogChart();
 }
 
+function renderImpactHero(inputs) {
+  const container = $('#impact-summary');
+  if (!container) {
+    return;
+  }
+  const preset = getPreset(state.presetId);
+  const risk = state.thermalRisk;
+  const neutro = state.neutropenia;
+  if (!preset || !risk || !neutro) {
+    return;
+  }
+  const topAction = risk.actions.length > 0 ? risk.actions[0] : '';
+  const redFlagText = neutro.redFlags.urgent
+    ? '<strong class="impact-urgent">Urgent: ' + escapeHtml(neutro.redFlags.reasonLabels.join('; ')) +
+      '. ' + escapeHtml(neutro.redFlags.guidance) + '</strong>'
+    : 'No urgent red flags from the entered symptoms.';
+  container.innerHTML =
+    '<p class="impact-profile">Active profile: <strong>' + escapeHtml(preset.name) + '</strong> (' +
+    escapeHtml(preset.regimen) + ')</p>' +
+    '<div class="impact-grid">' +
+    '<div class="impact-cell">' +
+    '<span class="impact-label">Cold-triggered nerve pain risk</span>' +
+    '<span class="impact-value"><span class="risk-score impact-score">' + escapeHtml(risk.score) + '</span>' +
+    ' <span class="risk-band ' + bandClass(risk.band) + '">' + escapeHtml(risk.band) + '</span></span>' +
+    '</div>' +
+    '<div class="impact-cell">' +
+    '<span class="impact-label">Winter infection exposure</span>' +
+    '<span class="impact-value"><strong>' + escapeHtml(neutro.exposureIndex.index) + ' / 100</strong></span>' +
+    '</div>' +
+    '<div class="impact-cell">' +
+    '<span class="impact-label">Symptom check</span>' +
+    '<span class="impact-value">' + redFlagText + '</span>' +
+    '</div>' +
+    '</div>' +
+    '<p class="impact-action"><strong>Do this now:</strong> ' + escapeHtml(topAction) + '</p>';
+}
+
 function renderAll() {
   const inputs = readInputs();
   state.inputs = inputs;
   renderThermal(inputs);
   renderNeutropenia(inputs);
+  renderImpactHero(inputs);
   renderMlScenario(inputs);
   renderCharts(inputs);
 }
@@ -698,7 +736,7 @@ function handleExportJson() {
   downloadText('oncowarmth-report.json', buildJsonReport(currentExportState()), 'application/json;charset=utf-8');
 }
 
-// ---------- Guided demo ----------
+// ---------- Show me tour ----------
 
 function clearDemoFocus() {
   const focused = document.querySelectorAll('.demo-focus');

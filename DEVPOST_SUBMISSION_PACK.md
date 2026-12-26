@@ -15,7 +15,7 @@ OncoWarmth is a zero-backend, offline-first web companion that helps people unde
 
 The app computes a transparent 0-100 Thermal Trigger Risk Index from the National Weather Service wind chill formula, a post-infusion cold-sensitivity curve that peaks on cycle days 1-5 and rises with cumulative cycles, and contact-surface shock factors. It pairs this with an illustrative ANC nadir timeline, a winter respiratory exposure index combining crowd, ventilation, mask tier, and humidity, and a standard red-flag evaluator that raises an urgent triage banner at 100.4 F or 38.0 C. A genuine logistic regression trains in the browser on a seeded 300-patient-day synthetic cohort and reports held-out ROC-AUC 0.9149, Brier score 0.1150, precision 0.8293, recall 0.8293, and F1 0.8293 against a majority baseline. It also reports a 10-bin Expected Calibration Error of 0.0934 and seeded 1,000-iteration bootstrap 95% confidence intervals (ROC-AUC 0.8497 to 0.9688, Brier 0.0755 to 0.1578), all labeled as a synthetic educational demonstration using logistic ground truth.
 
-Four curated personas, interactive SVG charts, a caregiver symptom log persisted in localStorage, a six-step guided demo, light and dark themes, a large-text caregiver mode, and printable clinic handoff, CSV, and JSON exports round out the experience. 891 deterministic tests and a static hygiene checker verify every claim. OncoWarmth is an educational self-tracking and winter-comfort planning companion, not a medical device, and never replaces an oncology care team.
+Four curated personas, interactive SVG charts, a caregiver symptom log persisted in localStorage, a six-step Show me tour, light and dark themes, a large-text caregiver mode, and printable clinic handoff, CSV, and JSON exports round out the experience. 891 deterministic tests and a static hygiene checker verify every claim. OncoWarmth is an educational self-tracking and winter-comfort planning companion, not a medical device, and never replaces an oncology care team.
 
 (Word count verified by whitespace tokenization: 295 words.)
 
@@ -32,7 +32,7 @@ OncoWarmth combines both risks into one calm, accessible, fully on-device compan
 - A **Thermal Trigger Risk Index** (0-100) with a transparent four-component breakdown (wind chill 40 pts, post-infusion sensitivity 30 pts, contact shock 20 pts, airway exposure 10 pts), severity band, and tailored protection actions.
 - An **illustrative ANC nadir timeline** paired with cold sensitivity on a dual-axis chart, a **winter respiratory exposure index** (crowd, ventilation, mask tier, humidity), and a **red-flag evaluator** that raises a "Call Oncology Triage Line Now" banner at 100.4 F / 38.0 C or any standard red flag.
 - An **on-device trained logistic regression** that reports its own held-out performance (ROC-AUC, Brier, precision, recall, F1) against a majority baseline, plus 10-bin Expected Calibration Error with a reliability table and seeded bootstrap 95% confidence intervals, honestly labeled as a synthetic educational demonstration using logistic ground truth.
-- **Four curated personas**, three interactive SVG charts, a **caregiver log** persisted in localStorage, a **6-step docked guided demo**, light/dark themes, a **large-text caregiver mode**, and **printable handoff, CSV, and JSON exports** that all repeat the educational boundary.
+- **Four curated personas**, three interactive SVG charts, a **caregiver log** persisted in localStorage, a **6-step docked Show me tour**, light/dark themes, a **large-text caregiver mode**, and **printable handoff, CSV, and JSON exports** that all repeat the educational boundary.
 
 ## Verified numbers
 
@@ -71,7 +71,7 @@ Engineering verification: **891 deterministic Node tests pass** (`npm test`) and
 ## How it is built
 
 - Plain `index.html`, `styles.css`, and ES modules under `src/`; no framework, no bundler, no backend, no external runtime URLs.
-- `sw.js` service worker (cache prefix `oncowarmth-v2` only) caches the app shell for offline use; `manifest.webmanifest` makes it installable.
+- `sw.js` service worker (cache prefix `oncowarmth-v3` only) caches the app shell for offline use; `manifest.webmanifest` makes it installable.
 - Engines are pure functions, which is what makes 891 deterministic tests possible: NWS wind chill with continuous out-of-domain transition, Gaussian acute sensitivity peaking day 3 with cycle-count baseline, Gaussian ANC dip, weighted exposure index, threshold red-flag evaluator, fixed-step L2 logistic regression with train-only standardization, deterministic 10-bin ECE with reliability table, and seeded 1,000-iteration bootstrap 95% confidence intervals.
 - Accessibility: semantic landmarks, skip link, aria-live regions, role=alert banners, visible focus, WCAG AA contrast in both themes, 20px large-text mode, and prefers-reduced-motion support.
 

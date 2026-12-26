@@ -37,7 +37,7 @@ Built for the **CodeTheCure Winter Hackathon: Advancing the Future of Oncology**
    - Interactive SVG charts: 24-hour wind-chill and risk curve, cycle ANC nadir and cold-sensitivity dual timeline, and caregiver oral-temperature log chart.
    - Caregiver symptom and oral temperature log persisted in `localStorage` with instant triage banner.
    - Exports: printable one-page Oncology Clinic Handoff Summary, CSV log, and deterministic JSON report. Every export carries the educational boundary statement.
-5. **Guided judge demo**: a 6-step, non-blocking docked tour with a Reset Demo button.
+5. **Show me tour**: a 6-step, non-blocking docked tour with a Reset Demo button.
 6. **Accessibility-first UI**: warm clinical-editorial aesthetic, light/dark themes, Large-Text Caregiver Mode (20px base), WCAG AA contrast, keyboard navigation with visible focus, `prefers-reduced-motion` support, and `[hidden] { display: none !important; }`.
 
 ## Quick start
@@ -67,10 +67,10 @@ Requires Node.js >= 20 only for tests and checks. The app itself is plain HTML, 
 index.html              App shell and all UI copy
 styles.css              Themes, layout, print styles, accessibility rules
 manifest.webmanifest    PWA manifest
-sw.js                   Service worker (cache prefix oncowarmth-v2 only)
+sw.js                   Service worker (cache prefix oncowarmth-v3 only)
 .nojekyll               0-byte file for static hosts
 src/
-  app.js                UI controller (DOM wiring, guided demo, exports)
+  app.js                UI controller (DOM wiring, Show me tour, exports)
   charts.js             Pure SVG chart builders (Node-testable)
   storage.js            localStorage persistence with injectable backend
   engine/
@@ -90,7 +90,7 @@ Hard constraints honored throughout:
 - Zero calls to the platform random generator anywhere; all synthetic data comes from seeded mulberry32 streams.
 - Zero em dashes or en dashes in documentation and UI copy.
 - Zero absolute home-directory paths and zero personal PII (age, school, state).
-- Service worker cache names use the `oncowarmth-v2` prefix only.
+- Service worker cache names use the `oncowarmth-v3` prefix only.
 
 ## How the engines work
 
@@ -148,7 +148,7 @@ The full 10-bin reliability table (bin range, count, mean predicted probability,
 - Semantic landmarks, skip link, labeled form controls, `aria-live` result regions, and `role="alert"` triage banners.
 - Visible `:focus-visible` outlines on all interactive elements; full keyboard operability.
 - Light and dark themes with WCAG AA contrast pairs; Large-Text Caregiver Mode raises the base font to 20px.
-- `prefers-reduced-motion: reduce` disables transitions and smooth scrolling; the guided demo respects it.
+- `prefers-reduced-motion: reduce` disables transitions and smooth scrolling; the Show me tour respects it.
 - Charts carry `role="img"` with descriptive `aria-label` and `<title>`.
 
 ## Privacy

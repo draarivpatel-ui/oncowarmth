@@ -1,7 +1,7 @@
-// OncoWarmth service worker. Scoped cache names use the "oncowarmth-v2" prefix only.
+// OncoWarmth service worker. Scoped cache names use the "oncowarmth-v3" prefix only.
 // The app shell is precached so the entire experience works offline after first load.
 
-const CACHE_PREFIX = 'oncowarmth-v2';
+const CACHE_PREFIX = 'oncowarmth-v3';
 const CACHE_NAME = CACHE_PREFIX + '-shell';
 
 const APP_SHELL = [

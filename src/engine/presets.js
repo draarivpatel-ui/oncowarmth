@@ -1,5 +1,5 @@
 // Curated patient personas: four realistic winter oncology scenarios used by
-// the UI, the guided judge demo, and the test suite.
+// the UI, the Show me tour, and the test suite.
 //
 // EDUCATIONAL ONLY. These personas are fictional teaching examples.
 

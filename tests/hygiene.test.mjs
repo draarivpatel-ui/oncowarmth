@@ -91,13 +91,13 @@ test('package.json declares module type and zero dependencies', () => {
   assert.ok(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0);
 });
 
-test('service worker cache names use the oncowarmth-v2 prefix', () => {
+test('service worker cache names use the oncowarmth-v3 prefix', () => {
   const sw = readRoot('sw.js');
-  assert.ok(sw.includes('oncowarmth-v2'));
+  assert.ok(sw.includes('oncowarmth-v3'));
   const cacheNames = sw.match(/'oncowarmth-[^']*'/g) || [];
   assert.ok(cacheNames.length >= 1);
   for (const name of cacheNames) {
-    assert.ok(name.startsWith("'oncowarmth-v2"), 'bad cache name ' + name);
+    assert.ok(name.startsWith("'oncowarmth-v3"), 'bad cache name ' + name);
   }
 });
 

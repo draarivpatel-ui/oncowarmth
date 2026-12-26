@@ -19,7 +19,7 @@
     <div class="header-controls">
       <button type="button" id="theme-toggle" class="btn btn-ghost" aria-pressed="false">Dark theme</button>
       <button type="button" id="large-text-toggle" class="btn btn-ghost" aria-pressed="false">Large-text caregiver mode</button>
-      <button type="button" id="demo-start" class="btn btn-primary">Start guided demo</button>
+      <button type="button" id="demo-start" class="btn btn-primary">Show me</button>
     </div>
   </header>
 
@@ -31,6 +31,11 @@
   </section>
 
   <main id="main">
+    <section id="impact-hero" class="card impact-hero" aria-labelledby="impact-heading">
+      <h2 id="impact-heading">What OncoWarmth catches right now</h2>
+      <div id="impact-summary" class="impact-summary" aria-live="polite"></div>
+    </section>
+
     <section id="preset-section" class="card" aria-labelledby="preset-heading">
       <h2 id="preset-heading"><span class="step-number">1</span> Choose a winter scenario</h2>
       <div id="preset-buttons" class="preset-buttons" role="group" aria-label="Curated patient personas"></div>
@@ -190,7 +195,7 @@
     </section>
   </main>
 
-  <aside id="demo-dock" class="demo-dock" aria-label="Guided judge demo" hidden>
+  <aside id="demo-dock" class="demo-dock" aria-label="Show me tour" hidden>
     <p id="demo-step-count" class="demo-step-count"></p>
     <h3 id="demo-title"></h3>
     <p id="demo-body"></p>
