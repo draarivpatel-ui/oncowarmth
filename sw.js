@@ -1,8 +1,9 @@
-// OncoWarmth service worker. Scoped cache names use the "oncowarmth-v3" prefix only.
+// OncoWarmth service worker. Scoped cache names use the "oncowarmth-" namespace;
+// active cache is "oncowarmth-v3-shell" and older "oncowarmth-*" caches are pruned on activate.
 // The app shell is precached so the entire experience works offline after first load.
 
-const CACHE_PREFIX = 'oncowarmth-v3';
-const CACHE_NAME = CACHE_PREFIX + '-shell';
+const CACHE_SCOPE = 'oncowarmth-';
+const CACHE_NAME = 'oncowarmth-v3-shell';
 
 const APP_SHELL = [
   './',
@@ -36,7 +37,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+            .filter((key) => key.startsWith(CACHE_SCOPE) && key !== CACHE_NAME)
             .map((key) => caches.delete(key))
         )
       )
@@ -49,17 +50,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) {
-        return cached;
-      }
-      return fetch(event.request)
-        .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-          return response;
-        })
-        .catch(() => caches.match('./index.html'));
-    })
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(event.request).then((cached) => {
+        if (cached) {
+          return cached;
+        }
+        return fetch(event.request)
+          .then((response) => {
+            if (response && response.ok) {
+              cache.put(event.request, response.clone());
+            }
+            return response;
+          })
+          .catch(() => cache.match('./index.html'));
+      })
+    )
   );
 });
