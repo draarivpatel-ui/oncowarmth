@@ -30,6 +30,12 @@ export const FEATURE_NAMES = [
 export const MODEL_NOTICE =
   'Synthetic educational demonstration model trained on-device in your browser. Not trained on real patient data. Not a clinical instrument.';
 
+export const CALIBRATION_NOTICE =
+  'The synthetic benchmark uses a fixed logistic ground-truth process for educational demonstration. Real clinical calibration requires hospital validation data.';
+
+export const ECE_BINS = 10;
+export const BOOTSTRAP_ITERATIONS = 1000;
+
 export function sigmoid(z) {
   return 1 / (1 + Math.exp(-z));
 }
@@ -274,11 +280,76 @@ export function majorityBaseline(labels) {
   };
 }
 
+// Deterministic 10-bin Expected Calibration Error (ECE) with a reliability
+// table. Each bin reports its probability range, sample count, mean predicted
+// probability, and observed positive rate. ECE is the weighted mean absolute
+// gap between mean predicted probability and observed rate across bins.
+export function computeECE(probs, labels, numBins = ECE_BINS) {
+  const n = probs.length;
+  if (n === 0) {
+    return { ece: 0, bins: [] };
+  }
+  const bins = [];
+  for (let b = 0; b < numBins; b++) {
+    bins.push({ lo: b / numBins, hi: (b + 1) / numBins, count: 0, sumProb: 0, sumLabel: 0 });
+  }
+  for (let i = 0; i < n; i++) {
+    const p = clamp(probs[i], 0, 1);
+    const b = Math.min(Math.floor(p * numBins), numBins - 1);
+    bins[b].count++;
+    bins[b].sumProb += p;
+    bins[b].sumLabel += labels[i];
+  }
+  let ece = 0;
+  const table = [];
+  for (const bin of bins) {
+    if (bin.count === 0) {
+      table.push({ lo: bin.lo, hi: bin.hi, count: 0, meanPred: 0, observedRate: 0 });
+      continue;
+    }
+    const meanPred = bin.sumProb / bin.count;
+    const observedRate = bin.sumLabel / bin.count;
+    ece += (bin.count / n) * Math.abs(meanPred - observedRate);
+    table.push({ lo: bin.lo, hi: bin.hi, count: bin.count, meanPred, observedRate });
+  }
+  return { ece, bins: table };
+}
+
+// Seeded bootstrap 95% confidence interval for a metric computed on held-out
+// predictions. Resamples (probs, labels) pairs with replacement using a
+// dedicated mulberry32 stream, so the interval is fully deterministic.
+export function bootstrapCI(probs, labels, metricFn, options = {}) {
+  const iterations = Number.isFinite(options.iterations) ? options.iterations : BOOTSTRAP_ITERATIONS;
+  const seed = Number.isFinite(options.seed) ? options.seed : ML_SEED;
+  const n = probs.length;
+  if (n === 0 || iterations <= 0) {
+    return { low: 0, high: 0, iterations: 0 };
+  }
+  const rng = mulberry32((seed ^ 0x85ebca6b) >>> 0);
+  const values = new Array(iterations);
+  for (let it = 0; it < iterations; it++) {
+    const sampledProbs = new Array(n);
+    const sampledLabels = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const j = Math.floor(rng() * n);
+      sampledProbs[i] = probs[j];
+      sampledLabels[i] = labels[j];
+    }
+    values[it] = metricFn(sampledProbs, sampledLabels);
+  }
+  values.sort((a, b) => a - b);
+  const loIdx = Math.floor(0.025 * iterations);
+  const hiIdx = Math.min(Math.floor(0.975 * iterations), iterations - 1);
+  return { low: values[loIdx], high: values[hiIdx], iterations };
+}
+
 function round4(v) {
   return Math.round(v * 10000) / 10000;
 }
 
-// Full deterministic demo run: cohort, split, training, held-out metrics.
+// Full deterministic demo run: cohort, split, training, held-out metrics,
+// 10-bin calibration (ECE + reliability table), and seeded bootstrap 95%
+// confidence intervals on held-out ROC-AUC and Brier score.
 export function runDemo(seed = ML_SEED) {
   const cohort = generateCohort(seed);
   const { train, test } = splitCohort(cohort, seed);
@@ -304,6 +375,29 @@ export function runDemo(seed = ML_SEED) {
     f1: round4(baselineRaw.f1),
     accuracy: round4(baselineRaw.accuracy)
   };
+  const eceResult = computeECE(testProbs, testLabels, ECE_BINS);
+  const calibration = {
+    ece: round4(eceResult.ece),
+    bins: eceResult.bins.map((b) => ({
+      lo: round4(b.lo),
+      hi: round4(b.hi),
+      count: b.count,
+      meanPred: round4(b.meanPred),
+      observedRate: round4(b.observedRate)
+    }))
+  };
+  const aucCI = bootstrapCI(testProbs, testLabels, (p, l) => rocAuc(p, l), {
+    iterations: BOOTSTRAP_ITERATIONS,
+    seed: (seed ^ 0x27d4eb2f) >>> 0
+  });
+  const brierCI = bootstrapCI(testProbs, testLabels, (p, l) => brierScore(p, l), {
+    iterations: BOOTSTRAP_ITERATIONS,
+    seed: (seed ^ 0x165667b1) >>> 0
+  });
+  const confidence = {
+    auc: { low: round4(aucCI.low), high: round4(aucCI.high), iterations: aucCI.iterations },
+    brier: { low: round4(brierCI.low), high: round4(brierCI.high), iterations: brierCI.iterations }
+  };
   return {
     seed,
     cohortSize: cohort.length,
@@ -312,6 +406,9 @@ export function runDemo(seed = ML_SEED) {
     model,
     metrics,
     baseline,
-    notice: MODEL_NOTICE
+    calibration,
+    confidence,
+    notice: MODEL_NOTICE,
+    calibrationNotice: CALIBRATION_NOTICE
   };
 }

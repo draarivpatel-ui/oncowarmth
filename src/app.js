@@ -367,6 +367,8 @@ function renderMlMetrics() {
   }
   const m = state.mlDemo.metrics;
   const b = state.mlDemo.baseline;
+  const cal = state.mlDemo.calibration;
+  const conf = state.mlDemo.confidence;
   const rows = [
     ['ROC-AUC (held-out)', m.auc, b.auc],
     ['Brier score (held-out)', m.brier, b.brier],
@@ -380,6 +382,20 @@ function renderMlMetrics() {
         '<tr><td>' + escapeHtml(r[0]) + '</td><td>' + escapeHtml(r[1]) + '</td><td>' + escapeHtml(r[2]) + '</td></tr>'
     )
     .join('');
+  const binRows = cal.bins
+    .map(
+      (bin) =>
+        '<tr><td>' +
+        escapeHtml(bin.lo.toFixed(1) + ' to ' + bin.hi.toFixed(1)) +
+        '</td><td>' +
+        escapeHtml(bin.count) +
+        '</td><td>' +
+        escapeHtml(bin.meanPred.toFixed(4)) +
+        '</td><td>' +
+        escapeHtml(bin.observedRate.toFixed(4)) +
+        '</td></tr>'
+    )
+    .join('');
   container.innerHTML =
     '<p class="risk-meta">Logistic regression trained on-device with fixed-step gradient descent on a seeded ' +
     escapeHtml(state.mlDemo.cohortSize) +
@@ -390,7 +406,28 @@ function renderMlMetrics() {
     ' held-out test, zero target leakage).</p>' +
     '<table class="metrics-table"><tr><th>Metric</th><th>This model</th><th>Majority baseline</th></tr>' +
     rows +
-    '</table>';
+    '</table>' +
+    '<p class="risk-meta">95% bootstrap confidence intervals (' +
+    escapeHtml(conf.auc.iterations) +
+    ' seeded resamples): ROC-AUC ' +
+    escapeHtml(conf.auc.low.toFixed(4)) +
+    ' to ' +
+    escapeHtml(conf.auc.high.toFixed(4)) +
+    ', Brier score ' +
+    escapeHtml(conf.brier.low.toFixed(4)) +
+    ' to ' +
+    escapeHtml(conf.brier.high.toFixed(4)) +
+    '.</p>' +
+    '<h3>Calibration: 10-bin Expected Calibration Error</h3>' +
+    '<p class="risk-meta">ECE = <strong>' +
+    escapeHtml(cal.ece.toFixed(4)) +
+    '</strong> (lower is better; 0 is perfect calibration).</p>' +
+    '<table class="metrics-table"><tr><th>Bin range</th><th>Count</th><th>Mean predicted</th><th>Observed rate</th></tr>' +
+    binRows +
+    '</table>' +
+    '<p class="notice">' +
+    escapeHtml(state.mlDemo.calibrationNotice) +
+    '</p>';
 }
 
 function renderMlScenario(inputs) {

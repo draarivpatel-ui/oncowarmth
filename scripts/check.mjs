@@ -239,11 +239,11 @@ check('manifest.webmanifest parses with app name and start_url', manifestOk);
 let swOk = false;
 try {
   const sw = readRoot('sw.js');
-  swOk = sw.includes('oncowarmth-v1') && sw.includes('addEventListener');
+  swOk = sw.includes('oncowarmth-v2') && sw.includes('addEventListener');
 } catch (err) {
   swOk = false;
 }
-check('sw.js uses the oncowarmth-v1 cache prefix', swOk);
+check('sw.js uses the oncowarmth-v2 cache prefix', swOk);
 
 // ---------- 12. educational boundary statement presence ----------
 

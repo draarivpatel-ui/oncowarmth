@@ -130,12 +130,6 @@ p {
   border-bottom: 1px solid var(--border);
 }
 
-.tagline {
-  color: var(--text-muted);
-  margin: 0.15rem 0 0;
-  font-size: 0.95rem;
-}
-
 .header-controls {
   display: flex;
   flex-wrap: wrap;

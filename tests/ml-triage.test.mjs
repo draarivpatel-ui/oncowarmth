@@ -7,6 +7,9 @@ import {
   TEST_SIZE,
   FEATURE_NAMES,
   MODEL_NOTICE,
+  CALIBRATION_NOTICE,
+  ECE_BINS,
+  BOOTSTRAP_ITERATIONS,
   sigmoid,
   computeFeatures,
   trueLogit,
@@ -19,6 +22,8 @@ import {
   brierScore,
   classificationMetrics,
   majorityBaseline,
+  computeECE,
+  bootstrapCI,
   runDemo
 } from '../src/engine/ml-triage.js';
 
@@ -373,6 +378,117 @@ test('majority baseline predicts the base rate for everyone', () => {
   assert.ok(Math.abs(b.brier - 0.24) < 1e-12);
 });
 
+// ---------- Calibration (ECE) and bootstrap CI ----------
+
+test('computeECE returns 0 for perfectly calibrated predictions', () => {
+  const probs = [0.0, 0.0, 1.0, 1.0];
+  const labels = [0, 0, 1, 1];
+  const r = computeECE(probs, labels, 10);
+  assert.ok(r.ece < 1e-12);
+});
+
+test('computeECE returns 0 for empty input', () => {
+  const r = computeECE([], [], 10);
+  assert.equal(r.ece, 0);
+  assert.equal(r.bins.length, 0);
+});
+
+test('computeECE produces the requested number of bins', () => {
+  const r = computeECE([0.05, 0.15, 0.55, 0.95], [0, 0, 1, 1], 10);
+  assert.equal(r.bins.length, 10);
+  assert.equal(ECE_BINS, 10);
+});
+
+test('computeECE bin counts sum to the input size', () => {
+  const probs = [0.05, 0.15, 0.25, 0.55, 0.65, 0.95];
+  const labels = [0, 0, 0, 1, 1, 1];
+  const r = computeECE(probs, labels, 10);
+  const total = r.bins.reduce((a, b) => a + b.count, 0);
+  assert.equal(total, probs.length);
+});
+
+test('computeECE is deterministic', () => {
+  const probs = [0.1, 0.4, 0.6, 0.9];
+  const labels = [0, 0, 1, 1];
+  const a = computeECE(probs, labels, 10);
+  const b = computeECE(probs, labels, 10);
+  assert.equal(JSON.stringify(a), JSON.stringify(b));
+});
+
+test('computeECE matches manual computation for a known case', () => {
+  // Two bins used: [0,0.5) has probs 0.2,0.4 labels 0,0; [0.5,1) has 0.6,0.8 labels 1,1.
+  const probs = [0.2, 0.4, 0.6, 0.8];
+  const labels = [0, 0, 1, 1];
+  const r = computeECE(probs, labels, 2);
+  // Bin 0: meanPred=0.3, obs=0.0, count=2, weight=0.5, gap=0.3
+  // Bin 1: meanPred=0.7, obs=1.0, count=2, weight=0.5, gap=0.3
+  // ECE = 0.5*0.3 + 0.5*0.3 = 0.3
+  assert.ok(Math.abs(r.ece - 0.3) < 1e-12);
+});
+
+test('bootstrapCI is deterministic for the same seed', () => {
+  const probs = [0.1, 0.4, 0.6, 0.9, 0.2, 0.8];
+  const labels = [0, 0, 1, 1, 0, 1];
+  const a = bootstrapCI(probs, labels, (p, l) => brierScore(p, l), { iterations: 100, seed: 42 });
+  const b = bootstrapCI(probs, labels, (p, l) => brierScore(p, l), { iterations: 100, seed: 42 });
+  assert.equal(a.low, b.low);
+  assert.equal(a.high, b.high);
+});
+
+test('bootstrapCI returns low <= high', () => {
+  const probs = [0.1, 0.4, 0.6, 0.9, 0.2, 0.8, 0.3, 0.7];
+  const labels = [0, 0, 1, 1, 0, 1, 0, 1];
+  const r = bootstrapCI(probs, labels, (p, l) => rocAuc(p, l), { iterations: 200, seed: 7 });
+  assert.ok(r.low <= r.high);
+  assert.equal(r.iterations, 200);
+});
+
+test('bootstrapCI of empty input returns zeros', () => {
+  const r = bootstrapCI([], [], (p, l) => brierScore(p, l), { iterations: 100, seed: 1 });
+  assert.equal(r.low, 0);
+  assert.equal(r.high, 0);
+  assert.equal(r.iterations, 0);
+});
+
+test('runDemo includes calibration with ECE and 10 reliability bins', () => {
+  const r = runDemo();
+  assert.ok('calibration' in r);
+  assert.ok(typeof r.calibration.ece === 'number');
+  assert.ok(r.calibration.ece >= 0 && r.calibration.ece <= 1);
+  assert.equal(r.calibration.bins.length, 10);
+  for (const bin of r.calibration.bins) {
+    assert.ok('lo' in bin && 'hi' in bin && 'count' in bin);
+    assert.ok('meanPred' in bin && 'observedRate' in bin);
+  }
+});
+
+test('runDemo includes 95% bootstrap CIs on held-out ROC-AUC and Brier', () => {
+  const r = runDemo();
+  assert.ok('confidence' in r);
+  assert.ok(r.confidence.auc.low <= r.confidence.auc.high);
+  assert.ok(r.confidence.brier.low <= r.confidence.brier.high);
+  assert.equal(r.confidence.auc.iterations, BOOTSTRAP_ITERATIONS);
+  assert.equal(r.confidence.brier.iterations, BOOTSTRAP_ITERATIONS);
+  assert.equal(BOOTSTRAP_ITERATIONS, 1000);
+  // The point estimate should fall inside its bootstrap CI.
+  assert.ok(r.metrics.auc >= r.confidence.auc.low && r.metrics.auc <= r.confidence.auc.high);
+  assert.ok(r.metrics.brier >= r.confidence.brier.low && r.metrics.brier <= r.confidence.brier.high);
+});
+
+test('runDemo calibration and confidence are deterministic', () => {
+  const a = runDemo();
+  const b = runDemo();
+  assert.equal(JSON.stringify(a.calibration), JSON.stringify(b.calibration));
+  assert.equal(JSON.stringify(a.confidence), JSON.stringify(b.confidence));
+});
+
+test('runDemo carries the calibration transparency notice', () => {
+  const r = runDemo();
+  assert.equal(r.calibrationNotice, CALIBRATION_NOTICE);
+  assert.ok(CALIBRATION_NOTICE.toLowerCase().includes('logistic'));
+  assert.ok(CALIBRATION_NOTICE.toLowerCase().includes('hospital'));
+});
+
 // ---------- Full demo run ----------
 
 test('runDemo reports the documented split sizes', () => {
@@ -421,16 +537,24 @@ test('runDemo is fully deterministic', () => {
   assert.equal(JSON.stringify(a.baseline), JSON.stringify(b.baseline));
 });
 
-test('zero target leakage: flipping test labels does not change the trained model', () => {
+test('zero target leakage: flipping held-out labels in the full cohort leaves the pipeline model bit-identical', () => {
   const cohort = generateCohort();
-  const { train, test } = splitCohort(cohort);
-  const modelA = trainLogisticRegression(train);
-  const flippedTest = test.map((row) => ({ ...row, label: row.label === 1 ? 0 : 1 }));
-  void flippedTest;
-  // Retrain using only the training rows again; test rows are never inputs.
-  const modelB = trainLogisticRegression(train);
-  assert.deepEqual(modelA.weights, modelB.weights);
-  assert.equal(modelA.bias, modelB.bias);
+  const { testIdx } = splitCohort(cohort);
+  const testSet = new Set(testIdx);
+  const baseline = runDemo();
+
+  // Mutate every held-out row label in a copy of the FULL cohort, then run
+  // the actual split+train pipeline on the mutated cohort.
+  const mutated = cohort.map((row, i) =>
+    testSet.has(i) ? { ...row, label: row.label === 1 ? 0 : 1 } : row
+  );
+  const { train: mutatedTrain } = splitCohort(mutated);
+  const mutatedModel = trainLogisticRegression(mutatedTrain);
+
+  assert.deepEqual(mutatedModel.weights, baseline.model.weights);
+  assert.equal(mutatedModel.bias, baseline.model.bias);
+  assert.deepEqual(mutatedModel.means, baseline.model.means);
+  assert.deepEqual(mutatedModel.stds, baseline.model.stds);
 });
 
 test('zero target leakage: model means equal train-only column means, not full-cohort means', () => {
@@ -449,17 +573,24 @@ test('zero target leakage: model means equal train-only column means, not full-c
   assert.ok(differsSomewhere, 'train and full means should differ for at least one feature');
 });
 
-test('zero target leakage: test rows do not influence standardization statistics', () => {
+test('zero target leakage: corrupting held-out features in the full cohort leaves columnStats bit-identical', () => {
   const cohort = generateCohort();
-  const { train, test } = splitCohort(cohort);
-  const modelA = trainLogisticRegression(train);
-  // Corrupt every test row feature; the model must be identical when retrained
-  // from the same training rows.
-  const corrupted = test.map((row) => ({ ...row, features: row.features.map(() => 999) }));
-  void corrupted;
-  const modelB = trainLogisticRegression(train);
-  assert.deepEqual(modelA.means, modelB.means);
-  assert.deepEqual(modelA.stds, modelB.stds);
+  const { testIdx } = splitCohort(cohort);
+  const testSet = new Set(testIdx);
+  const baseline = runDemo();
+
+  // Corrupt every held-out row feature vector in a copy of the FULL cohort,
+  // then run the actual split+train pipeline on the mutated cohort.
+  const mutated = cohort.map((row, i) =>
+    testSet.has(i) ? { ...row, features: row.features.map(() => 999) } : row
+  );
+  const { train: mutatedTrain } = splitCohort(mutated);
+  const mutatedModel = trainLogisticRegression(mutatedTrain);
+
+  assert.deepEqual(mutatedModel.means, baseline.model.means);
+  assert.deepEqual(mutatedModel.stds, baseline.model.stds);
+  assert.deepEqual(mutatedModel.weights, baseline.model.weights);
+  assert.equal(mutatedModel.bias, baseline.model.bias);
 });
 
 test('demo notice labels the model as a synthetic educational demonstration', () => {
