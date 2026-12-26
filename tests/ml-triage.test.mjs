@@ -8,6 +8,11 @@ import {
   FEATURE_NAMES,
   MODEL_NOTICE,
   CALIBRATION_NOTICE,
+  PIPELINE_NOTICE,
+  TRAINING_LIMITS_NOTICE,
+  ML_HIDDEN_NOTICE,
+  ML_TEMP_MISSING_NOTICE,
+  ML_IGNORED_NOTICE,
   ECE_BINS,
   BOOTSTRAP_ITERATIONS,
   sigmoid,
@@ -24,6 +29,8 @@ import {
   majorityBaseline,
   computeECE,
   bootstrapCI,
+  formatProbability,
+  scenarioRiskText,
   runDemo
 } from '../src/engine/ml-triage.js';
 
@@ -617,4 +624,73 @@ test('model weights have the expected sign pattern from the ground truth', () =>
   assert.ok(w[3] > 0, 'crowd weight should be positive');
   assert.ok(w[4] < 0, 'mask protection weight should be negative');
   assert.ok(w[5] > 0, 'ancLow weight should be positive');
+});
+
+// ---------- Display safety and honest baselines ----------
+
+test('formatProbability never displays 100 percent', () => {
+  assert.equal(formatProbability(0.9999), 'over 99 percent');
+  assert.equal(formatProbability(0.996), 'over 99 percent');
+  assert.equal(formatProbability(1), 'over 99 percent');
+  assert.equal(formatProbability(0.94), '94 percent');
+  assert.equal(formatProbability(0.5), '50 percent');
+  assert.equal(formatProbability(NaN), 'not available');
+});
+
+test('scenarioRiskText hides the numeric score when red flags are active', () => {
+  const r = scenarioRiskText({ probability: 0.42, urgent: true, tempAssessed: true });
+  assert.equal(r.hidden, true);
+  assert.equal(r.text, ML_HIDDEN_NOTICE);
+});
+
+test('scenarioRiskText hides the numeric score when temperature is not assessed', () => {
+  const r = scenarioRiskText({ probability: 0.42, urgent: false, tempAssessed: false });
+  assert.equal(r.hidden, true);
+  assert.equal(r.text, ML_TEMP_MISSING_NOTICE);
+});
+
+test('scenarioRiskText shows a capped percentage otherwise', () => {
+  const r = scenarioRiskText({ probability: 0.997, urgent: false, tempAssessed: true });
+  assert.equal(r.hidden, false);
+  assert.equal(r.text, 'over 99 percent');
+  const low = scenarioRiskText({ probability: 0.054, urgent: false, tempAssessed: true });
+  assert.equal(low.text, '5 percent');
+});
+
+test('the ignored-flags notice names every red flag the model cannot see', () => {
+  for (const word of ['breathing', 'confusion', 'vomiting', 'chest pain', 'bleeding']) {
+    assert.ok(ML_IGNORED_NOTICE.includes(word), 'missing ' + word);
+  }
+});
+
+test('the pipeline notice states the model tests the pipeline, not clinical value', () => {
+  assert.ok(PIPELINE_NOTICE.includes('same form as the label generator'));
+  assert.ok(PIPELINE_NOTICE.includes('tests the pipeline, not clinical value'));
+});
+
+test('the training limits notice discloses ANC-vs-cycle-day and temperature range', () => {
+  assert.ok(TRAINING_LIMITS_NOTICE.includes('ANC'));
+  assert.ok(TRAINING_LIMITS_NOTICE.includes('cycle day'));
+  assert.ok(TRAINING_LIMITS_NOTICE.includes('97.8 to 100.8 F'));
+});
+
+test('runDemo reports temperature-only and generator-ceiling baselines', () => {
+  const r = runDemo();
+  assert.ok(r.baselines && r.baselines.temperatureOnly && r.baselines.generatorCeiling);
+  assert.ok(r.baselines.temperatureOnly.auc > 0.5);
+  assert.ok(r.baselines.temperatureOnly.auc < r.metrics.auc, 'full model should beat temperature only');
+  assert.ok(r.baselines.generatorCeiling.auc >= r.metrics.auc, 'ceiling should bound the model');
+  assert.ok(r.baselines.generatorCeiling.auc <= 1);
+});
+
+test('runDemo baselines are deterministic', () => {
+  const a = runDemo();
+  const b = runDemo();
+  assert.deepEqual(a.baselines, b.baselines);
+});
+
+test('runDemo carries the pipeline and training-limits notices', () => {
+  const r = runDemo();
+  assert.equal(r.pipelineNotice, PIPELINE_NOTICE);
+  assert.equal(r.trainingLimitsNotice, TRAINING_LIMITS_NOTICE);
 });

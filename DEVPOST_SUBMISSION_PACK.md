@@ -13,30 +13,32 @@
 
 > **Educational boundary.** OncoWarmth is an educational self-tracking and winter-comfort planning companion. It is not a medical device, not a diagnostic tool, and never replaces an oncology care team. The ANC timeline is an illustrative textbook trajectory, not a lab measurement. The ML model is a synthetic educational demonstration trained on seeded fake data, not real patients.
 
-## Project Description Abstract (293 words, limit 300)
+## Project Description Abstract (limit 300 words)
 
-OncoWarmth is a zero-backend, offline-first web companion that helps people undergoing chemotherapy plan winter days safely and communicate clearly with their care teams. Cold-induced peripheral neuropathy is a well-documented side effect of oxaliplatin, platinum, and taxane regimens: cold air, iced drinks, and bare metal can trigger painful symptoms in the days after infusion. Winter also brings respiratory infection risk when chemotherapy-driven neutrophil counts reach their nadir. OncoWarmth addresses both problems in one accessible, privacy-preserving tool that runs entirely on the patient's device.
+OncoWarmth is a zero-backend, offline-first web companion that helps people undergoing chemotherapy plan winter days safely and communicate clearly with their care teams. In a 346-patient FOLFOX trial, 71% reported sensitivity to touching cold items and 71% to swallowing them during cycle 1, with acute symptoms peaking at day 3. Winter also brings respiratory infection risk when chemotherapy-driven neutrophil counts reach their nadir. OncoWarmth addresses both problems in one accessible, privacy-preserving tool that runs entirely on the patient's device.
 
-The app computes a transparent 0-100 Thermal Trigger Risk Index from the National Weather Service wind chill formula, a post-infusion cold-sensitivity curve that peaks on cycle days 1-5 and rises with cumulative cycles, and contact-surface shock factors. It pairs this with an illustrative ANC nadir timeline, a winter respiratory exposure index combining crowd, ventilation, mask tier, and humidity, and a standard red-flag evaluator that raises an urgent triage banner at 100.4 F or 38.0 C. A genuine logistic regression trains in the browser on a seeded 300-patient-day synthetic cohort and reports held-out ROC-AUC 0.9149, Brier score 0.1150, precision 0.8293, recall 0.8293, and F1 0.8293 against a majority baseline. It also reports a 10-bin Expected Calibration Error of 0.0934 and seeded 1,000-iteration bootstrap 95% confidence intervals (ROC-AUC 0.8497 to 0.9688, Brier 0.0755 to 0.1578), all labeled as a synthetic educational demonstration using logistic ground truth.
+The app computes a transparent 0-100 Thermal Trigger Risk Index from the National Weather Service wind chill formula, a regimen-gated post-infusion cold-sensitivity curve that peaks on cycle days 1-5 for oxaliplatin, and contact-surface shock factors. It pairs this with an illustrative ANC nadir timeline, a winter respiratory exposure index combining crowd, ventilation, mask tier, and humidity, and a seven-flag red-flag evaluator with tiered 911 and oncology-line guidance that raises an urgent banner at 100.4 F or 38.0 C. A genuine logistic regression trains in the browser on a seeded 300-patient-day synthetic cohort and reports held-out ROC-AUC 0.9149, Brier score 0.1150, precision 0.8293, recall 0.8293, and F1 0.8293 against majority, temperature-only (0.8905), and generator-ceiling (0.9243) baselines, plus a 10-bin Expected Calibration Error of 0.0934 and bootstrap 95% confidence intervals, all labeled a synthetic educational demonstration using logistic ground truth.
 
-Four personas, interactive SVG charts, a caregiver symptom log persisted in localStorage, a six-step Show me tour, light and dark themes, a large-text caregiver mode, and printable clinic handoff, CSV, and JSON exports complete the tool. 927 deterministic tests and a static hygiene checker verify every claim. OncoWarmth is an educational self-tracking and winter-comfort planning companion, not a medical device, and never replaces an oncology care team.
+Four personas, interactive SVG charts, a caregiver symptom log with 24-hour emergency persistence, a six-step Show me tour, light and dark themes, a large-text caregiver mode, and printable clinic handoff, CSV, and JSON exports that never contradict the log complete the tool. 1064 deterministic tests and a static hygiene checker verify every claim. OncoWarmth is an educational self-tracking and winter-comfort planning companion, not a medical device, and never replaces an oncology care team.
 
-(Word count verified by whitespace tokenization: 293 words.)
+(Word count verified by whitespace tokenization: 290 words.)
 
 ## The problem
 
-1. **Cold-induced peripheral neuropathy (CIPN).** Oxaliplatin, other platinum agents, and taxanes commonly cause cold-triggered pain and dysesthesia. Acute cold hyperalgesia peaks in the first days after infusion, and cumulative cycles raise baseline sensitivity. Patients routinely report pain from cold air, iced drinks, refrigerated items, and bare metal surfaces in winter.
-2. **Febrile neutropenia in winter.** Chemotherapy drives absolute neutrophil counts to a nadir roughly 7-14 days after each cycle, exactly when winter respiratory viruses circulate. Fever (100.4 F / 38.0 C) with neutropenia is a medical emergency requiring immediate triage.
+1. **Chemotherapy-induced peripheral neuropathy (CIPN), including oxaliplatin cold dysesthesia.** Oxaliplatin, other platinum agents, and taxanes commonly cause cold-triggered pain and dysesthesia. In the 346-patient N08CB FOLFOX trial, 71% of patients reported sensitivity to touching cold items and 71% to swallowing them during cycle 1, with acute symptoms peaking at day 3. Acute cold hyperalgesia peaks in the first days after infusion, and cumulative cycles raise baseline sensitivity. Patients routinely report pain from cold air, iced drinks, refrigerated items, and bare metal surfaces in winter.
+2. **Febrile neutropenia in winter.** Chemotherapy drives absolute neutrophil counts to a nadir roughly 7-14 days after each cycle, exactly when winter respiratory viruses circulate. Fever (100.4 F / 38.0 C) with neutropenia is a medical emergency requiring immediate triage, and fever reducers such as acetaminophen can mask it.
 3. **Fragmented guidance.** Patients receive verbal warnings but few tools to plan concrete winter days (commutes, errands, clinic visits) or to organize symptom observations for their care team.
 
 ## The solution
 
 OncoWarmth combines both risks into one calm, accessible, fully on-device companion:
 
-- A **Thermal Trigger Risk Index** (0-100) with a transparent four-component breakdown (wind chill 40 pts, post-infusion sensitivity 30 pts, contact shock 20 pts, airway exposure 10 pts), severity band, and tailored protection actions.
-- An **illustrative ANC nadir timeline** paired with cold sensitivity on a dual-axis chart, a **winter respiratory exposure index** (crowd, ventilation, mask tier, humidity), and a **red-flag evaluator** that raises a "Call Oncology Triage Line Now" banner at 100.4 F / 38.0 C or any standard red flag.
-- An **on-device trained logistic regression** that reports its own held-out performance (ROC-AUC, Brier, precision, recall, F1) against a majority baseline, plus 10-bin Expected Calibration Error with a reliability table and seeded bootstrap 95% confidence intervals, honestly labeled as a synthetic educational demonstration using logistic ground truth.
-- **Four curated personas**, three interactive SVG charts, a **caregiver log** persisted in localStorage, a **6-step docked Show me tour**, light/dark themes, a **large-text caregiver mode**, and **printable handoff, CSV, and JSON exports** that all repeat the educational boundary.
+- A **Thermal Trigger Risk Index** (0-100) with a transparent four-component breakdown (wind chill 40 pts, post-infusion sensitivity 30 pts, contact shock 20 pts, airway exposure 10 pts), severity band, and tailored protection actions. A regimen selector gates the sensitivity curves: the day-3 acute cold dysesthesia curve applies only to oxaliplatin, taxanes carry cumulative baseline sensitivity, and other regimens get general cold comfort. Oxaliplatin cycle days 1 to 5 enforce at least a Moderate floor and always show cold-drink, cold-food, and bare-metal guidance.
+- An **illustrative ANC nadir timeline** (7-day, 14-day, or 21-day cycles) paired with cold sensitivity on a dual-axis chart, a **winter respiratory exposure index** (crowd, ventilation, mask tier, humidity), and a **seven-flag red-flag evaluator** with tiered guidance: breathing trouble, confusion, chest pain, or bleeding say call 911 first, then the oncology team; fever or chills say call the oncology line now and do not take fever reducers first.
+- **Temperature safety**: F/C unit selectors on both temperature inputs, blank fields parse to null (never a silent 98.6 F) with "fever not assessed" messaging, out-of-range values are invalid with no reassurance, and Celsius-like entries in a Fahrenheit field earn a conversion hint.
+- **24-hour logged-emergency persistence**: a logged red flag stays active across later normal readings and reloads until the caregiver taps "I have spoken to the care team".
+- An **on-device trained logistic regression** that reports its own held-out performance (ROC-AUC, Brier, precision, recall, F1) against majority, temperature-only, and generator-ceiling baselines, plus 10-bin Expected Calibration Error with a reliability table and seeded bootstrap 95% confidence intervals, honestly labeled as a synthetic educational demonstration using logistic ground truth. Red flags always hide the numeric score.
+- **Four curated personas** with a "Start with my own details" custom mode (untouched persona exports are stamped "DEMO DATA, NOT A PATIENT"), three interactive SVG charts, a **caregiver log** persisted in localStorage that never reads free-text notes (those rows export as "not assessed"), a **6-step docked Show me tour**, light/dark themes, a **large-text caregiver mode**, and **printable handoff, CSV, and JSON exports** that repeat the educational boundary and never contradict the log.
 
 ## Verified numbers
 
@@ -44,10 +46,10 @@ Thermal risk, ANC nadir (illustrative), exposure index, and ML escalation estima
 
 | Persona | Thermal Risk (band) | Wind chill | ANC nadir | Exposure index | Red flags | ML estimate |
 | --- | --- | --- | --- | --- | --- | --- |
-| FOLFOX Cycle 4 Cold Commute | 68.3 (Elevated) | 16.5 F | 500 cells/uL, day 9 | 44.0 | none | 5.4% |
-| R-CHOP Day-10 Nadir Watch | 26.3 (Moderate) | 27.3 F | 500 cells/uL, day 10 | 70.9 | fever + chills, urgent | 99.7% |
-| Weekly Paclitaxel Winter Errands | 54.4 (Elevated) | 23.7 F | 500 cells/uL, day 9 | 37.9 | none | 1.6% |
-| Warm Recovery Day | 6.4 (Low) | 44.2 F | 500 cells/uL, day 10 | 32.8 | none | 8.4% |
+| FOLFOX Cycle 4 Cold Commute | 68.3 (Elevated) | 16.5 F | 500 cells/uL, day 9 | 44.0 | none | 5% |
+| R-CHOP Day-10 Nadir Watch | 25.0 (Moderate) | 27.3 F | 500 cells/uL, day 10 | 70.9 | fever + chills, urgent | hidden while urgent (over 99 percent cap) |
+| Weekly Paclitaxel Winter Errands | 40.8 (Moderate) | 23.7 F | 500 cells/uL, day 5 (7-day) | 37.9 | none | 7% |
+| Warm Recovery Day | 8.3 (Low) | 44.2 F | 500 cells/uL, day 10 | 32.8 | none | 8% |
 
 Held-out ML performance (90 test patient-days, 210 train, seed 20270105, zero target leakage):
 
@@ -60,6 +62,15 @@ Held-out ML performance (90 test patient-days, 210 train, seed 20270105, zero ta
 | F1 | 0.8293 | 0.0000 |
 | Accuracy | 0.8444 | 0.5444 |
 
+Honest comparison baselines on the same held-out rows:
+
+| Model | ROC-AUC | Brier score |
+| --- | --- | --- |
+| Full logistic model (6 features) | 0.9149 | 0.1150 |
+| Temperature only (1 feature) | 0.8905 | 0.1251 |
+| True generator ceiling | 0.9243 | 0.1072 |
+| Majority baseline | 0.5000 | 0.2480 |
+
 Held-out calibration and uncertainty (seeded, deterministic):
 
 | Measure | Value |
@@ -68,17 +79,17 @@ Held-out calibration and uncertainty (seeded, deterministic):
 | ROC-AUC 95% bootstrap CI (1,000 iterations) | [0.8497, 0.9688] |
 | Brier score 95% bootstrap CI (1,000 iterations) | [0.0755, 0.1578] |
 
-The full 10-bin reliability table (bin range, count, mean predicted probability, observed positive rate) is rendered in the ML Validation UI panel. The synthetic benchmark uses a fixed logistic ground-truth process for educational demonstration; real clinical calibration requires hospital validation data.
+The full 10-bin reliability table (bin range, count, mean predicted probability, observed positive rate) is rendered in the ML Validation UI panel. The synthetic benchmark uses a fixed logistic ground-truth process for educational demonstration; the model has the same form as the label generator, so this tests the pipeline, not clinical value. Training limits are disclosed: the cohort varies ANC independently of cycle day and oral temperature spans only 97.8 to 100.8 F. Real clinical calibration requires hospital validation data.
 
-Engineering verification: **927 deterministic Node tests pass** (`npm test`) and **38 static checks pass** (`npm run check`), including zero external runtime URLs, zero platform random calls (seeded mulberry32 only), zero em/en dashes in docs and UI, ES module named-import verification (43 named imports across 9 modules), and full-pipeline determinism proofs.
+Engineering verification: **1064 deterministic Node tests pass** (`npm test`) and **41 static checks pass** (`npm run check`), including zero external runtime URLs, zero platform random calls (seeded mulberry32 only), zero em/en dashes in docs and UI, ES module named-import verification (59 named imports across 10 modules), and full-pipeline determinism proofs.
 
 ## How it is built
 
 - Plain `index.html`, `styles.css`, and ES modules under `src/`; no framework, no bundler, no backend, no external runtime URLs.
-- `sw.js` service worker (cache prefix `oncowarmth-v6` only) caches the app shell for offline use; `manifest.webmanifest` makes it installable.
-- Engines are pure functions, which is what makes 927 deterministic tests possible: NWS wind chill with continuous out-of-domain transition, Gaussian acute sensitivity peaking day 3 with cycle-count baseline, Gaussian ANC dip, weighted exposure index, threshold red-flag evaluator, fixed-step L2 logistic regression with train-only standardization, deterministic 10-bin ECE with reliability table, and seeded 1,000-iteration bootstrap 95% confidence intervals.
-- Established standards versus educational heuristics: the National Weather Service wind chill formula, the 100.4 F / 38.0 C febrile neutropenia threshold, and the oxaliplatin acute cold-neuropathy window peaking in days 1 to 5 post-infusion are established standards. The Gaussian curve shapes (sigma 2.5), the 0.15 baseline increment per additional cycle, the 0.35 / 0.30 / 0.35 contact weights, and the illustrative ANC values are educational heuristic parameters chosen for demonstration, not published constants, and no literature citation is claimed for them.
-- Accessibility: semantic landmarks, skip link, a single visually hidden aria-live status region that announces only urgent-triage and risk-band changes, role=alert banners, visible focus, WCAG AA contrast in both themes, 20px large-text mode, prefers-reduced-motion support, and pattern-based (dashed versus solid, striped versus solid) series differentiation on the cycle charts for colorblind users.
+- `sw.js` service worker (cache prefix `oncowarmth-v7` only) caches the app shell for offline use; `manifest.webmanifest` with locally generated 192 and 512 PNG icons makes it installable.
+- Engines are pure functions, which is what makes 1064 deterministic tests possible: NWS wind chill with continuous out-of-domain transition, regimen-gated Gaussian acute sensitivity peaking day 3 with cycle-count baseline and an oxaliplatin days 1-5 Moderate floor, temperature parsing with unit guards and Celsius hints, Gaussian ANC dip across 7/14/21-day cycles, weighted exposure index, tiered seven-flag red-flag evaluator, 24-hour urgent persistence, fixed-step L2 logistic regression with train-only standardization, deterministic 10-bin ECE with reliability table, seeded 1,000-iteration bootstrap 95% confidence intervals, and contradiction-free CSV/JSON/handoff exports.
+- Established standards versus educational heuristics: the National Weather Service wind chill formula, the 100.4 F / 38.0 C febrile neutropenia threshold (CDC: https://www.cdc.gov/cancer-preventing-infections/patients/fever.html), and the oxaliplatin acute cold-dysesthesia window peaking in days 1 to 5 post-infusion (N08CB trial: https://pubmed.ncbi.nlm.nih.gov/26282635/) are established standards. The Gaussian curve shapes (sigma 2.5), the 0.15 baseline increment per additional cycle, the 0.35 / 0.30 / 0.35 contact weights, and the illustrative ANC values are educational heuristic parameters chosen for demonstration, not published constants, and no literature citation is claimed for them.
+- Accessibility: semantic landmarks, skip link, a single visually hidden aria-live status region that announces only urgent-triage and risk-band changes, role=alert banners, visible focus, WCAG AA contrast in both themes, 20px large-text mode, 44px minimum mobile tap targets, prefers-reduced-motion support, and pattern-based (dashed versus solid, striped versus solid) series differentiation on the cycle charts for colorblind users.
 
 ## AI disclosure
 
@@ -95,9 +106,10 @@ This project was built with AI coding assistance under human direction. The auth
 
 ```text
 index.html, styles.css, manifest.webmanifest, sw.js, .nojekyll, LICENSE
+icons/icon-192.png, icons/icon-512.png
 src/app.js, src/charts.js, src/storage.js
-src/engine/{prng,thermal-risk,neutropenia,ml-triage,presets,export}.js
+src/engine/{prng,thermal-risk,temperature,neutropenia,ml-triage,presets,export}.js
 scripts/check.mjs
-tests/*.test.mjs (927 tests)
+tests/*.test.mjs (1064 tests)
 README.md, DEVPOST_SUBMISSION_PACK.md
 ```

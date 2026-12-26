@@ -49,7 +49,7 @@ for (const preset of PRESETS) {
 
   test('preset ' + preset.id + ' neutropenia inputs are complete', () => {
     const n = preset.neutropenia;
-    assert.ok(n.cycleLength === 14 || n.cycleLength === 21);
+    assert.ok([7, 14, 21].includes(n.cycleLength));
     assert.ok(Number.isFinite(n.cycleCount));
     assert.ok(n.crowdDensity >= 0 && n.crowdDensity <= 1);
     assert.ok(n.ventilation >= 0 && n.ventilation <= 1);
@@ -60,9 +60,21 @@ for (const preset of PRESETS) {
   test('preset ' + preset.id + ' symptom inputs are complete', () => {
     const s = preset.symptoms;
     assert.ok(Number.isFinite(s.tempF));
-    for (const key of ['shakingChills', 'shortnessOfBreath', 'confusion', 'persistentVomiting']) {
+    for (const key of [
+      'shakingChills',
+      'shortnessOfBreath',
+      'confusion',
+      'persistentVomiting',
+      'chestPain',
+      'bleeding'
+    ]) {
       assert.equal(typeof s[key], 'boolean', 'missing flag ' + key);
     }
+  });
+
+  test('preset ' + preset.id + ' carries a valid regimen id', () => {
+    assert.ok(['oxaliplatin', 'taxane', 'other'].includes(preset.regimenId));
+    assert.equal(preset.thermal.regimen, preset.regimenId);
   });
 
   test('preset ' + preset.id + ' produces a valid thermal risk result', () => {
@@ -137,6 +149,20 @@ test('Weekly Paclitaxel Errands reflects cumulative neuropathy and cold aisles',
   assert.equal(p.thermal.contacts.refrigeratedItem, true);
   assert.equal(p.thermal.contacts.bareMetal, true);
   assert.ok(p.regimen.toLowerCase().includes('paclitaxel'));
+});
+
+test('Weekly Paclitaxel Errands uses the weekly 7-day cadence', () => {
+  const p = getPreset('paclitaxel-winter-errands');
+  assert.equal(p.neutropenia.cycleLength, 7);
+  assert.equal(p.regimenId, 'taxane');
+  assert.ok(p.summary.toLowerCase().includes('7-day'));
+});
+
+test('persona regimen ids gate the sensitivity curves correctly', () => {
+  assert.equal(getPreset('folfox-cold-commute').regimenId, 'oxaliplatin');
+  assert.equal(getPreset('paclitaxel-winter-errands').regimenId, 'taxane');
+  assert.equal(getPreset('rchop-nadir-watch').regimenId, 'other');
+  assert.equal(getPreset('warm-recovery-day').regimenId, 'other');
 });
 
 test('Weekly Paclitaxel Errands does not trigger the urgent banner', () => {

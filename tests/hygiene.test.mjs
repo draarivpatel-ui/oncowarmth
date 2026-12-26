@@ -91,10 +91,10 @@ test('package.json declares module type and zero dependencies', () => {
   assert.ok(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0);
 });
 
-test('service worker cache names use oncowarmth-v6 and prune older oncowarmth-* caches', () => {
+test('service worker cache names use oncowarmth-v7 and prune older oncowarmth-* caches', () => {
   const sw = readRoot('sw.js');
   assert.ok(sw.includes("const CACHE_SCOPE = 'oncowarmth-'"));
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v6-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v7-shell'"));
   assert.ok(sw.includes('key.startsWith(CACHE_SCOPE) && key !== CACHE_NAME'));
   assert.ok(sw.includes('caches.open(CACHE_NAME).then((cache) =>'));
 });
@@ -111,10 +111,71 @@ test('caregiver log dropdown offers Confusion as a red-flag symptom', () => {
   assert.ok(index.includes('<option value="Confusion">New confusion or unusual drowsiness</option>'));
 });
 
+test('caregiver log dropdown offers chest pain and bleeding red-flag symptoms', () => {
+  const index = readRoot('index.html');
+  assert.ok(index.includes('<option value="Chest pain or pressure">Chest pain or pressure</option>'));
+  assert.ok(
+    index.includes(
+      '<option value="Bleeding that will not stop, or black or bloody stool">Bleeding that will not stop, or black or bloody stool</option>'
+    )
+  );
+});
+
+test('current symptoms fieldset offers chest pain and bleeding checkboxes', () => {
+  const index = readRoot('index.html');
+  assert.ok(index.includes('id="flag-chestpain"'));
+  assert.ok(index.includes('id="flag-bleeding"'));
+  assert.ok(index.includes('Chest pain or pressure'));
+  assert.ok(index.includes('Bleeding that will not stop, or black or bloody stool'));
+});
+
+test('both temperature inputs carry an F/C unit selector', () => {
+  const index = readRoot('index.html');
+  assert.ok(index.includes('id="input-oral-temp-unit"'));
+  assert.ok(index.includes('id="log-temp-unit"'));
+});
+
+test('the planner offers a regimen selector with the three regimen options', () => {
+  const index = readRoot('index.html');
+  assert.ok(index.includes('id="input-regimen"'));
+  assert.ok(index.includes('Oxaliplatin / FOLFOX'));
+  assert.ok(index.includes('Taxane / Paclitaxel'));
+  assert.ok(index.includes('Other / General Chemo like R-CHOP'));
+});
+
+test('the cycle count label reads Current cycle number', () => {
+  const index = readRoot('index.html');
+  assert.ok(index.includes('Current cycle number'));
+  assert.ok(!index.includes('Completed cycles'));
+});
+
+test('the preset section offers a start-with-my-own-details button', () => {
+  const index = readRoot('index.html');
+  assert.ok(index.includes('id="custom-start"'));
+  assert.ok(index.includes('Start with my own details'));
+});
+
+test('the 24-hour chart is labeled an illustrative daily pattern, not a forecast', () => {
+  const index = readRoot('index.html');
+  assert.ok(index.includes('illustrative daily pattern, not a forecast'));
+});
+
 test('app.js maps the Confusion log symptom to the confusion red flag', () => {
   const app = readRoot('src/app.js');
   assert.ok(app.includes("confusion: symptom === 'Confusion'"));
   assert.ok(!app.includes('confusion: false'));
+});
+
+test('app.js maps the chest pain and bleeding log symptoms to red flags', () => {
+  const app = readRoot('src/app.js');
+  assert.ok(app.includes("chestPain: symptom === 'Chest pain or pressure'"));
+  assert.ok(app.includes("bleeding: symptom === 'Bleeding that will not stop, or black or bloody stool'"));
+});
+
+test('app.js never falls back to a default oral temperature', () => {
+  const app = readRoot('src/app.js');
+  assert.ok(!app.includes("num('#input-oral-temp', 98.6)"));
+  assert.ok(app.includes("parseTemperature(fieldValue('#input-oral-temp')"));
 });
 
 test('index.html keeps exactly one polite live region, the visually hidden risk status', () => {

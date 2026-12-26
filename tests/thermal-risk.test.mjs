@@ -12,6 +12,13 @@ import {
   acuteSensitivity,
   baselineSensitivity,
   coldSensitivity,
+  sensitivityComponents,
+  REGIMENS,
+  normalizeRegimen,
+  regimenLabel,
+  GENERAL_COLD_COMFORT,
+  OXALIPLATIN_ACUTE_MAX_DAY,
+  MODERATE_FLOOR,
   CONTACT_FACTORS,
   contactShockRisk,
   severityBand,
@@ -375,10 +382,12 @@ test('component maxima sum to 100', () => {
   assert.equal(c.windChill.max + c.sensitivity.max + c.contact.max + c.airway.max, 100);
 });
 
+// Monotonicity in air temperature is tested on cycle day 10, outside the
+// oxaliplatin days 1-5 Moderate floor, so the raw index is what moves.
 for (const t of [50, 40, 30, 20, 10, 0]) {
   test('risk increases as temperature drops from ' + (t + 10) + ' to ' + t + ' F', () => {
-    const warmer = computeThermalRisk(withInput({ tempF: t + 10 }));
-    const colder = computeThermalRisk(withInput({ tempF: t }));
+    const warmer = computeThermalRisk(withInput({ tempF: t + 10, cycleDay: 10 }));
+    const colder = computeThermalRisk(withInput({ tempF: t, cycleDay: 10 }));
     assert.ok(colder.score > warmer.score, colder.score + ' !> ' + warmer.score);
   });
 }
@@ -589,4 +598,145 @@ test('build24HourCurve overnight hours are riskier than afternoon hours in winte
   const overnight = Math.max(curve[4].riskScore, curve[5].riskScore, curve[6].riskScore);
   const afternoon = Math.max(curve[15].riskScore, curve[16].riskScore, curve[17].riskScore);
   assert.ok(overnight > afternoon);
+});
+
+// ---------- Regimen gating ----------
+
+test('three regimens are offered with stable ids and labels', () => {
+  assert.deepEqual(REGIMENS.map((r) => r.id), ['oxaliplatin', 'taxane', 'other']);
+  assert.equal(regimenLabel('oxaliplatin'), 'Oxaliplatin / FOLFOX');
+  assert.equal(regimenLabel('taxane'), 'Taxane / Paclitaxel');
+  assert.equal(regimenLabel('other'), 'Other / General Chemo like R-CHOP');
+});
+
+test('normalizeRegimen falls back to oxaliplatin for unknown ids', () => {
+  assert.equal(normalizeRegimen('dragon'), 'oxaliplatin');
+  assert.equal(normalizeRegimen(undefined), 'oxaliplatin');
+  assert.equal(normalizeRegimen('taxane'), 'taxane');
+});
+
+test('the day-3 acute curve applies only to oxaliplatin', () => {
+  const ox = sensitivityComponents(3, 1, 'oxaliplatin');
+  const tax = sensitivityComponents(3, 1, 'taxane');
+  const other = sensitivityComponents(3, 1, 'other');
+  assert.ok(ox.acute > 0.99, 'oxaliplatin acute peaks on day 3');
+  assert.equal(tax.acute, 0);
+  assert.equal(other.acute, 0);
+});
+
+test('taxanes carry cumulative baseline only', () => {
+  const c1 = sensitivityComponents(3, 1, 'taxane');
+  const c8 = sensitivityComponents(3, 8, 'taxane');
+  assert.equal(c1.baseline, 0);
+  assert.equal(c8.baseline, 0.6);
+  assert.ok(coldSensitivity(3, 8, 'taxane') > coldSensitivity(3, 1, 'taxane'));
+});
+
+test('other regimens carry the flat general cold-comfort value', () => {
+  const c = sensitivityComponents(3, 5, 'other');
+  assert.equal(c.acute, 0);
+  assert.equal(c.baseline, GENERAL_COLD_COMFORT);
+  assert.ok(Math.abs(coldSensitivity(3, 5, 'other') - GENERAL_COLD_COMFORT / 1.6) < 1e-12);
+});
+
+test('oxaliplatin day-3 sensitivity exceeds taxane and other on cycle 1', () => {
+  const ox = coldSensitivity(3, 1, 'oxaliplatin');
+  assert.ok(ox > coldSensitivity(3, 1, 'taxane'));
+  assert.ok(ox > coldSensitivity(3, 1, 'other'));
+});
+
+test('coldSensitivity defaults to the oxaliplatin curve', () => {
+  assert.equal(coldSensitivity(3, 4), coldSensitivity(3, 4, 'oxaliplatin'));
+});
+
+// ---------- Oxaliplatin days 1-5 Moderate floor ----------
+
+const WARM_CALM = {
+  tempF: 70,
+  windMph: 0,
+  cycleDay: 3,
+  cycleCount: 1,
+  exposureMinutes: 10,
+  contacts: { icedDrink: false, refrigeratedItem: false, bareMetal: false, coldAirInhalation: false }
+};
+
+test('oxaliplatin days 1 to 5 enforce at least a Moderate floor in mild weather', () => {
+  for (const day of [1, 2, 3, 4, 5]) {
+    const r = computeThermalRisk({ ...WARM_CALM, cycleDay: day, regimen: 'oxaliplatin' });
+    assert.equal(r.floor.applied, true, 'day ' + day);
+    assert.ok(r.score >= MODERATE_FLOOR, 'day ' + day + ' score ' + r.score);
+    assert.ok(r.band === 'Moderate' || r.band === 'Elevated' || r.band === 'High', 'day ' + day);
+  }
+});
+
+test('the floor does not apply from day 6 onward', () => {
+  const r = computeThermalRisk({ ...WARM_CALM, cycleDay: 6, regimen: 'oxaliplatin' });
+  assert.equal(r.floor.applied, false);
+  assert.ok(r.score < MODERATE_FLOOR);
+  assert.equal(r.band, 'Low');
+});
+
+test('the floor does not apply to taxane or other regimens', () => {
+  for (const regimen of ['taxane', 'other']) {
+    const r = computeThermalRisk({ ...WARM_CALM, cycleDay: 3, regimen });
+    assert.equal(r.floor.applied, false, regimen);
+    assert.ok(r.score < MODERATE_FLOOR, regimen + ' score ' + r.score);
+  }
+});
+
+test('the floor never lowers an already-high score', () => {
+  const r = computeThermalRisk({
+    ...WARM_CALM,
+    tempF: -15,
+    windMph: 35,
+    cycleDay: 3,
+    cycleCount: 8,
+    regimen: 'oxaliplatin',
+    contacts: { icedDrink: true, refrigeratedItem: true, bareMetal: true, coldAirInhalation: true }
+  });
+  assert.equal(r.floor.applied, false);
+  assert.ok(r.score >= 75);
+});
+
+test('the floor reason names the oxaliplatin acute window', () => {
+  const r = computeThermalRisk({ ...WARM_CALM, regimen: 'oxaliplatin' });
+  assert.ok(r.floor.reason.includes('Oxaliplatin'));
+  assert.ok(r.floor.reason.includes('days 1 to 5'));
+  assert.equal(OXALIPLATIN_ACUTE_MAX_DAY, 5);
+  assert.equal(MODERATE_FLOOR, 25);
+});
+
+// ---------- Always-on oxaliplatin guidance ----------
+
+test('oxaliplatin days 1 to 5 always show cold-drink, cold-food, and bare-metal guidance', () => {
+  const r = computeThermalRisk({ ...WARM_CALM, regimen: 'oxaliplatin' });
+  const text = r.actions.join(' ').toLowerCase();
+  assert.ok(text.includes('cold drinks'), 'cold-drink guidance missing');
+  assert.ok(text.includes('cold or refrigerated food'), 'cold-food guidance missing');
+  assert.ok(text.includes('bare metal'), 'bare-metal guidance missing');
+});
+
+test('the always-on guidance appears even when every contact box is unticked', () => {
+  const r = computeThermalRisk({ ...WARM_CALM, regimen: 'oxaliplatin' });
+  assert.equal(r.input.contacts.icedDrink, false);
+  assert.equal(r.input.contacts.bareMetal, false);
+  assert.ok(r.actions.length >= 4, 'expected always-on guidance plus boundary');
+});
+
+test('the always-on guidance stops after day 5', () => {
+  const r = computeThermalRisk({ ...WARM_CALM, cycleDay: 6, regimen: 'oxaliplatin' });
+  const text = r.actions.join(' ').toLowerCase();
+  assert.ok(!text.includes('oxaliplatin acute window'));
+});
+
+test('the always-on guidance does not appear for other regimens', () => {
+  const r = computeThermalRisk({ ...WARM_CALM, cycleDay: 3, regimen: 'other' });
+  const text = r.actions.join(' ').toLowerCase();
+  assert.ok(!text.includes('oxaliplatin acute window'));
+});
+
+test('computeThermalRisk carries the regimen through to the result input', () => {
+  const r = computeThermalRisk({ ...WARM_CALM, regimen: 'taxane' });
+  assert.equal(r.input.regimen, 'taxane');
+  assert.equal(r.sensitivity.regimen, 'taxane');
 });

@@ -1,20 +1,23 @@
 // OncoWarmth service worker. Scoped cache names use the "oncowarmth-" namespace;
-// active cache is "oncowarmth-v6-shell" and older "oncowarmth-*" caches are pruned on activate.
+// active cache is "oncowarmth-v7-shell" and older "oncowarmth-*" caches are pruned on activate.
 // The app shell is precached so the entire experience works offline after first load.
 
 const CACHE_SCOPE = 'oncowarmth-';
-const CACHE_NAME = 'oncowarmth-v6-shell';
+const CACHE_NAME = 'oncowarmth-v7-shell';
 
 const APP_SHELL = [
   './',
   './index.html',
   './styles.css',
   './manifest.webmanifest',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
   './src/app.js',
   './src/charts.js',
   './src/storage.js',
   './src/engine/prng.js',
   './src/engine/thermal-risk.js',
+  './src/engine/temperature.js',
   './src/engine/neutropenia.js',
   './src/engine/ml-triage.js',
   './src/engine/presets.js',

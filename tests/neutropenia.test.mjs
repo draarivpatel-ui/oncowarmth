@@ -7,14 +7,27 @@ import {
   ancNadirDay,
   ancTrajectory,
   buildAncTimeline,
+  cycleLengthValue,
   MASK_TIERS,
   maskTierInfo,
   respiratoryExposureIndex,
   FEVER_THRESHOLD_F,
   FEVER_THRESHOLD_C,
   TRIAGE_BANNER,
+  EMERGENCY_BANNER,
+  GUIDANCE_911,
+  GUIDANCE_FEVER,
+  GUIDANCE_ONCOLOGY,
+  GUIDANCE_NO_FLAGS,
+  GUIDANCE_TEMP_MISSING,
+  GUIDANCE_TEMP_INVALID,
+  UNREAD_NOTES_NOTICE,
   RED_FLAG_DEFS,
-  evaluateRedFlags
+  EMERGENCY_911_FLAGS,
+  evaluateRedFlags,
+  URGENT_WINDOW_MS,
+  recentUrgentEntries,
+  deriveUrgentState
 } from '../src/engine/neutropenia.js';
 import { coldSensitivity } from '../src/engine/thermal-risk.js';
 
@@ -96,8 +109,47 @@ test('ancTrajectory clamps days outside the cycle', () => {
   assert.equal(ancTrajectory(99, 21), ancTrajectory(21, 21));
 });
 
-test('ancTrajectory treats non-14 lengths as 21-day cycles', () => {
-  assert.equal(ancTrajectory(5, 7), ancTrajectory(5, 21));
+test('ancTrajectory treats unsupported lengths as 21-day cycles', () => {
+  assert.equal(ancTrajectory(5, 10), ancTrajectory(5, 21));
+  assert.equal(ancTrajectory(5, 30), ancTrajectory(5, 21));
+});
+
+// ---------- 7-day (weekly) cycles ----------
+
+test('cycleLengthValue supports 7, 14, and 21 and falls back to 21', () => {
+  assert.equal(cycleLengthValue(7), 7);
+  assert.equal(cycleLengthValue(14), 14);
+  assert.equal(cycleLengthValue(21), 21);
+  assert.equal(cycleLengthValue(10), 21);
+  assert.equal(cycleLengthValue(undefined), 21);
+});
+
+test('nadir day for a 7-day weekly cycle falls inside the cycle', () => {
+  const d = ancNadirDay(7);
+  assert.ok(d >= 1 && d <= 7);
+});
+
+test('buildAncTimeline returns 7 entries for a 7-day cycle', () => {
+  const timeline = buildAncTimeline(7, { cycleCount: 8 });
+  assert.equal(timeline.length, 7);
+  for (let d = 1; d <= 7; d++) {
+    assert.equal(timeline[d - 1].day, d);
+  }
+});
+
+test('ANC reaches its minimum on the nadir day of a 7-day cycle', () => {
+  const nadirDay = ancNadirDay(7);
+  let minDay = 1;
+  let minVal = Infinity;
+  for (let d = 1; d <= 7; d++) {
+    const v = ancTrajectory(d, 7);
+    if (v < minVal) {
+      minVal = v;
+      minDay = d;
+    }
+  }
+  assert.equal(minDay, nadirDay);
+  assert.equal(minVal, ANC_NADIR);
 });
 
 // ---------- ANC timeline ----------
@@ -243,9 +295,21 @@ test('triage banner text is exact', () => {
   assert.equal(TRIAGE_BANNER, 'Call Oncology Triage Line Now');
 });
 
-test('red flag definitions cover the five standard flags', () => {
+test('red flag definitions cover the seven standard flags', () => {
   const keys = RED_FLAG_DEFS.map((d) => d.key).sort();
-  assert.deepEqual(keys, ['confusion', 'fever', 'persistentVomiting', 'shakingChills', 'shortnessOfBreath']);
+  assert.deepEqual(keys, [
+    'bleeding',
+    'chestPain',
+    'confusion',
+    'fever',
+    'persistentVomiting',
+    'shakingChills',
+    'shortnessOfBreath'
+  ]);
+});
+
+test('emergency 911 flags are breathing, confusion, chest pain, and bleeding', () => {
+  assert.deepEqual(EMERGENCY_911_FLAGS.slice().sort(), ['bleeding', 'chestPain', 'confusion', 'shortnessOfBreath']);
 });
 
 test('100.3 F alone does not trigger the fever flag', () => {
@@ -287,14 +351,23 @@ test('Celsius input is converted for display', () => {
   assert.ok(Math.abs(r.tempF - 100.4) < 1e-9);
 });
 
-for (const key of ['shakingChills', 'shortnessOfBreath', 'confusion', 'persistentVomiting']) {
-  test('flag ' + key + ' alone triggers urgent escalation', () => {
+const FLAG_BANNERS = {
+  shakingChills: TRIAGE_BANNER,
+  persistentVomiting: TRIAGE_BANNER,
+  shortnessOfBreath: EMERGENCY_BANNER,
+  confusion: EMERGENCY_BANNER,
+  chestPain: EMERGENCY_BANNER,
+  bleeding: EMERGENCY_BANNER
+};
+
+for (const key of Object.keys(FLAG_BANNERS)) {
+  test('flag ' + key + ' alone triggers urgent escalation with the right banner', () => {
     const input = { tempF: 98.6 };
     input[key] = true;
     const r = evaluateRedFlags(input);
     assert.equal(r.urgent, true);
     assert.deepEqual(r.reasons, [key]);
-    assert.equal(r.banner, TRIAGE_BANNER);
+    assert.equal(r.banner, FLAG_BANNERS[key]);
   });
 }
 
@@ -304,7 +377,9 @@ test('no flags and normal temperature is not urgent', () => {
     shakingChills: false,
     shortnessOfBreath: false,
     confusion: false,
-    persistentVomiting: false
+    persistentVomiting: false,
+    chestPain: false,
+    bleeding: false
   });
   assert.equal(r.urgent, false);
   assert.equal(r.banner, null);
@@ -320,17 +395,101 @@ test('multiple flags produce multiple reasons', () => {
   assert.ok(r.reasons.includes('confusion'));
 });
 
-test('urgent results carry reason labels and guidance', () => {
+// ---------- Tiered guidance wording ----------
+
+test('fever guidance sends the user to the oncology line and warns about fever reducers', () => {
+  const r = evaluateRedFlags({ tempF: 100.4 });
+  assert.equal(r.guidance, GUIDANCE_FEVER);
+  assert.ok(r.guidance.includes('oncology line'));
+  assert.ok(r.guidance.includes('acetaminophen'));
+  assert.ok(r.guidance.includes('ibuprofen'));
+  assert.ok(r.guidance.includes('aspirin'));
+  assert.equal(r.banner, TRIAGE_BANNER);
+});
+
+test('chills guidance carries the same fever-reducer warning', () => {
+  const r = evaluateRedFlags({ tempF: 98.6, shakingChills: true });
+  assert.equal(r.guidance, GUIDANCE_FEVER);
+});
+
+test('breathing trouble guidance says call 911 first, then the oncology team', () => {
+  const r = evaluateRedFlags({ tempF: 98.6, shortnessOfBreath: true });
+  assert.equal(r.guidance, GUIDANCE_911);
+  assert.ok(r.guidance.includes('911'));
+  assert.ok(r.guidance.includes('oncology team'));
+  assert.equal(r.banner, EMERGENCY_BANNER);
+});
+
+test('confusion guidance says call 911 first', () => {
+  const r = evaluateRedFlags({ tempF: 98.6, confusion: true });
+  assert.equal(r.guidance, GUIDANCE_911);
+  assert.equal(r.banner, EMERGENCY_BANNER);
+});
+
+test('chest pain guidance says call 911 first', () => {
+  const r = evaluateRedFlags({ tempF: 98.6, chestPain: true });
+  assert.equal(r.guidance, GUIDANCE_911);
+  assert.equal(r.banner, EMERGENCY_BANNER);
+  assert.deepEqual(r.reasonLabels, ['Chest pain or pressure']);
+});
+
+test('bleeding guidance says call 911 first', () => {
+  const r = evaluateRedFlags({ tempF: 98.6, bleeding: true });
+  assert.equal(r.guidance, GUIDANCE_911);
+  assert.equal(r.banner, EMERGENCY_BANNER);
+  assert.deepEqual(r.reasonLabels, ['Bleeding that will not stop, or black or bloody stool']);
+});
+
+test('a 911 flag outranks a fever flag in the guidance tier', () => {
+  const r = evaluateRedFlags({ tempF: 101.5, bleeding: true });
+  assert.equal(r.guidance, GUIDANCE_911);
+  assert.equal(r.banner, EMERGENCY_BANNER);
+  assert.ok(r.reasons.includes('fever'));
+  assert.ok(r.reasons.includes('bleeding'));
+});
+
+test('persistent vomiting alone routes to the oncology line', () => {
+  const r = evaluateRedFlags({ tempF: 98.6, persistentVomiting: true });
+  assert.equal(r.guidance, GUIDANCE_ONCOLOGY);
+  assert.equal(r.banner, TRIAGE_BANNER);
+});
+
+test('no flags with a valid temperature says infection is not ruled out', () => {
+  const r = evaluateRedFlags({ tempF: 98.6 });
+  assert.equal(r.guidance, GUIDANCE_NO_FLAGS);
+  assert.ok(r.guidance.includes('does not rule out infection'));
+  assert.ok(r.guidance.includes('hide a fever'));
+});
+
+test('missing temperature says fever not assessed, never reassurance', () => {
+  const r = evaluateRedFlags({});
+  assert.equal(r.urgent, false);
+  assert.equal(r.tempF, null);
+  assert.equal(r.tempAssessed, false);
+  assert.equal(r.guidance, GUIDANCE_TEMP_MISSING);
+  assert.ok(!r.guidance.includes('does not rule out'));
+});
+
+test('invalid temperature says fever not assessed, never reassurance', () => {
+  const r = evaluateRedFlags({ tempF: null, tempInvalid: true });
+  assert.equal(r.urgent, false);
+  assert.equal(r.tempAssessed, false);
+  assert.equal(r.tempInvalid, true);
+  assert.equal(r.guidance, GUIDANCE_TEMP_INVALID);
+  assert.ok(!r.guidance.includes('does not rule out'));
+  assert.ok(!r.guidance.toLowerCase().includes('no urgent red flags'));
+});
+
+test('valid temperature marks tempAssessed true', () => {
+  const r = evaluateRedFlags({ tempF: 98.6 });
+  assert.equal(r.tempAssessed, true);
+  assert.equal(r.tempInvalid, false);
+});
+
+test('urgent results carry reason labels', () => {
   const r = evaluateRedFlags({ tempF: 100.4 });
   assert.equal(r.reasonLabels.length, 1);
   assert.ok(r.reasonLabels[0].includes('100.4'));
-  assert.ok(r.guidance.toLowerCase().includes('triage'));
-  assert.ok(r.guidance.toLowerCase().includes('emergency'));
-});
-
-test('non-urgent results carry reassuring guidance', () => {
-  const r = evaluateRedFlags({ tempF: 98.6 });
-  assert.ok(r.guidance.toLowerCase().includes('no red flags'));
 });
 
 test('evaluation includes the illustrative ANC notice', () => {
@@ -343,10 +502,108 @@ test('evaluateRedFlags is deterministic', () => {
   assert.equal(JSON.stringify(evaluateRedFlags(input)), JSON.stringify(evaluateRedFlags(input)));
 });
 
-test('missing temperature with no flags is not urgent', () => {
-  const r = evaluateRedFlags({});
-  assert.equal(r.urgent, false);
-  assert.equal(r.tempF, null);
+test('unread notes notice text is exact', () => {
+  assert.equal(UNREAD_NOTES_NOTICE, 'This app does not read notes. If you are worried, call your care team.');
+});
+
+// ---------- 24-hour logged-emergency persistence ----------
+
+const T1 = '2027-01-04T09:00:00.000Z';
+const T2 = '2027-01-04T10:00:00.000Z';
+const NOW = Date.parse('2027-01-04T12:00:00.000Z');
+
+function urgentEntry(timestamp, tempF) {
+  return { timestamp, tempF, symptom: 'Chills', note: '', triage: true };
+}
+
+function normalEntry(timestamp, tempF) {
+  return { timestamp, tempF, symptom: 'None', note: '', triage: false };
+}
+
+test('recentUrgentEntries keeps only triage entries inside the 24-hour window', () => {
+  const entries = [urgentEntry(T1, 102.5), normalEntry(T2, 98.6)];
+  const recent = recentUrgentEntries(entries, NOW);
+  assert.equal(recent.length, 1);
+  assert.equal(recent[0].tempF, 102.5);
+});
+
+test('recentUrgentEntries drops entries older than 24 hours', () => {
+  const later = Date.parse('2027-01-05T09:00:00.001Z');
+  assert.equal(recentUrgentEntries([urgentEntry(T1, 102.5)], later).length, 0);
+});
+
+test('recentUrgentEntries handles empty and malformed input', () => {
+  assert.deepEqual(recentUrgentEntries(null, NOW), []);
+  assert.deepEqual(recentUrgentEntries([], NOW), []);
+  assert.deepEqual(recentUrgentEntries([{ timestamp: 'not-a-date', triage: true }], NOW), []);
+  assert.deepEqual(recentUrgentEntries([{ timestamp: T1 }], NOW), []);
+});
+
+test('a logged 102.5 F followed by a 98.6 F reading stays urgent', () => {
+  const log = [urgentEntry(T1, 102.5), normalEntry(T2, 98.6)];
+  const s = deriveUrgentState({ currentUrgent: false, logEntries: log }, NOW);
+  assert.equal(s.urgent, true);
+  assert.equal(s.currentUrgent, false);
+  assert.equal(s.logUrgent, true);
+  assert.equal(s.latestEntry.tempF, 102.5);
+});
+
+test('the logged emergency persists across a reload (same inputs, same result)', () => {
+  const log = [urgentEntry(T1, 102.5), normalEntry(T2, 98.6)];
+  const first = deriveUrgentState({ currentUrgent: false, logEntries: log }, NOW);
+  const second = deriveUrgentState({ currentUrgent: false, logEntries: log }, NOW);
+  assert.equal(first.urgent, true);
+  assert.equal(second.urgent, true);
+  assert.deepEqual(first, second);
+});
+
+test('the logged emergency clears only after explicit acknowledgment', () => {
+  const log = [urgentEntry(T1, 102.5), normalEntry(T2, 98.6)];
+  const acked = deriveUrgentState(
+    { currentUrgent: false, logEntries: log, acknowledgedAt: '2027-01-04T11:00:00.000Z' },
+    NOW
+  );
+  assert.equal(acked.urgent, false);
+  assert.equal(acked.logUrgent, false);
+});
+
+test('an acknowledgment older than the latest urgent entry does not clear it', () => {
+  const log = [urgentEntry(T1, 102.5), urgentEntry(T2, 103.1)];
+  const s = deriveUrgentState(
+    { currentUrgent: false, logEntries: log, acknowledgedAt: '2027-01-04T09:30:00.000Z' },
+    NOW
+  );
+  assert.equal(s.urgent, true);
+  assert.equal(s.latestEntry.tempF, 103.1);
+});
+
+test('current-input urgency shows regardless of acknowledgment', () => {
+  const log = [urgentEntry(T1, 102.5)];
+  const s = deriveUrgentState(
+    { currentUrgent: true, logEntries: log, acknowledgedAt: '2027-01-04T11:00:00.000Z' },
+    NOW
+  );
+  assert.equal(s.urgent, true);
+  assert.equal(s.currentUrgent, true);
+});
+
+test('the logged emergency expires after 24 hours', () => {
+  const log = [urgentEntry(T1, 102.5)];
+  const later = Date.parse('2027-01-05T09:00:00.001Z');
+  const s = deriveUrgentState({ currentUrgent: false, logEntries: log }, later);
+  assert.equal(s.urgent, false);
+  assert.equal(s.logUrgent, false);
+});
+
+test('no log and no current flags is not urgent', () => {
+  const s = deriveUrgentState({ currentUrgent: false, logEntries: [] }, NOW);
+  assert.equal(s.urgent, false);
+  assert.equal(s.latestEntry, null);
+});
+
+test('deriveUrgentState defaults are safe', () => {
+  const s = deriveUrgentState();
+  assert.equal(s.urgent, false);
 });
 
 // ---------- Caregiver log red-flag path ----------
@@ -359,23 +616,34 @@ function logSymptomFlags(symptom) {
     shakingChills: symptom === 'Chills',
     shortnessOfBreath: symptom === 'Shortness of breath',
     persistentVomiting: symptom === 'Vomiting',
-    confusion: symptom === 'Confusion'
+    confusion: symptom === 'Confusion',
+    chestPain: symptom === 'Chest pain or pressure',
+    bleeding: symptom === 'Bleeding that will not stop, or black or bloody stool'
   };
 }
 
-test('caregiver log Confusion symptom raises the urgent triage banner at normal temperature', () => {
+test('caregiver log Confusion symptom raises the 911 banner at normal temperature', () => {
   const flags = logSymptomFlags('Confusion');
   assert.equal(flags.confusion, true);
   const r = evaluateRedFlags({ tempF: 98.6, ...flags });
   assert.equal(r.urgent, true);
   assert.deepEqual(r.reasons, ['confusion']);
-  assert.equal(r.banner, TRIAGE_BANNER);
+  assert.equal(r.banner, EMERGENCY_BANNER);
+  assert.equal(r.guidance, GUIDANCE_911);
 });
 
-test('caregiver log Confusion symptom reports the confusion reason label and guidance', () => {
-  const r = evaluateRedFlags({ tempF: 98.6, ...logSymptomFlags('Confusion') });
-  assert.deepEqual(r.reasonLabels, ['New confusion or unusual drowsiness']);
-  assert.ok(r.guidance.toLowerCase().includes('triage'));
+test('caregiver log chest pain symptom raises the 911 banner', () => {
+  const r = evaluateRedFlags({ tempF: 98.6, ...logSymptomFlags('Chest pain or pressure') });
+  assert.equal(r.urgent, true);
+  assert.equal(r.banner, EMERGENCY_BANNER);
+  assert.deepEqual(r.reasons, ['chestPain']);
+});
+
+test('caregiver log bleeding symptom raises the 911 banner', () => {
+  const r = evaluateRedFlags({ tempF: 98.6, ...logSymptomFlags('Bleeding that will not stop, or black or bloody stool') });
+  assert.equal(r.urgent, true);
+  assert.equal(r.banner, EMERGENCY_BANNER);
+  assert.deepEqual(r.reasons, ['bleeding']);
 });
 
 test('caregiver log non-red-flag symptoms stay non-urgent at normal temperature', () => {
@@ -386,10 +654,18 @@ test('caregiver log non-red-flag symptoms stay non-urgent at normal temperature'
   }
 });
 
-test('caregiver log red-flag symptoms each raise the urgent triage banner', () => {
-  for (const symptom of ['Chills', 'Shortness of breath', 'Vomiting', 'Confusion']) {
+test('caregiver log red-flag symptoms each raise the urgent banner with the right tier', () => {
+  const expected = {
+    Chills: TRIAGE_BANNER,
+    'Shortness of breath': EMERGENCY_BANNER,
+    Vomiting: TRIAGE_BANNER,
+    Confusion: EMERGENCY_BANNER,
+    'Chest pain or pressure': EMERGENCY_BANNER,
+    'Bleeding that will not stop, or black or bloody stool': EMERGENCY_BANNER
+  };
+  for (const symptom of Object.keys(expected)) {
     const r = evaluateRedFlags({ tempF: 98.6, ...logSymptomFlags(symptom) });
     assert.equal(r.urgent, true, 'symptom ' + symptom);
-    assert.equal(r.banner, TRIAGE_BANNER, 'symptom ' + symptom);
+    assert.equal(r.banner, expected[symptom], 'symptom ' + symptom);
   }
 });

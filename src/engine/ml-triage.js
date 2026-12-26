@@ -33,6 +33,42 @@ export const MODEL_NOTICE =
 export const CALIBRATION_NOTICE =
   'The synthetic benchmark uses a fixed logistic ground-truth process for educational demonstration. Real clinical calibration requires hospital validation data.';
 
+// Honest disclosure notices required alongside every model output.
+export const PIPELINE_NOTICE =
+  'The model has the same form as the label generator, so this tests the pipeline, not clinical value.';
+export const TRAINING_LIMITS_NOTICE =
+  'Training limits: the synthetic cohort varies ANC independently of cycle day, and oral temperature spans only 97.8 to 100.8 F, so the model learns nothing about real ANC-vs-cycle-day relationships or temperatures outside that range.';
+export const ML_HIDDEN_NOTICE = 'Model output hidden: red flags always override this demo.';
+export const ML_TEMP_MISSING_NOTICE = 'Model output hidden: temperature not entered, fever not assessed.';
+export const ML_IGNORED_NOTICE =
+  'This model ignores breathing, confusion, vomiting, chest pain, and bleeding. Red flags always override it.';
+
+// Display cap: a probability is never shown as "100 percent". Anything that
+// would round to 100 reads "over 99 percent".
+export function formatProbability(p) {
+  if (!Number.isFinite(p)) {
+    return 'not available';
+  }
+  const rounded = Math.round(p * 100);
+  if (rounded >= 100) {
+    return 'over 99 percent';
+  }
+  return rounded + ' percent';
+}
+
+// Scenario risk display decision. Red flags always hide the numeric score,
+// and an unassessed temperature hides it too, so the model never contradicts
+// the triage banner or implies a fever was ruled out.
+export function scenarioRiskText({ probability, urgent = false, tempAssessed = true } = {}) {
+  if (urgent) {
+    return { hidden: true, text: ML_HIDDEN_NOTICE };
+  }
+  if (!tempAssessed) {
+    return { hidden: true, text: ML_TEMP_MISSING_NOTICE };
+  }
+  return { hidden: false, text: formatProbability(probability) };
+};
+
 export const ECE_BINS = 10;
 export const BOOTSTRAP_ITERATIONS = 1000;
 
@@ -403,6 +439,24 @@ export function runDemo(seed = ML_SEED) {
     auc: { low: round4(aucCI.low), high: round4(aucCI.high), iterations: aucCI.iterations },
     brier: { low: round4(brierCI.low), high: round4(brierCI.high), iterations: brierCI.iterations }
   };
+
+  // Honest comparison baselines on the same held-out rows: a temperature-only
+  // logistic model (single fever feature, same pipeline) and the true
+  // generator ceiling (scores straight from the label process).
+  const tempOnlyTrain = train.map((row) => ({ features: [row.features[0]], label: row.label }));
+  const tempOnlyTest = test.map((row) => ({ features: [row.features[0]], label: row.label }));
+  const tempOnlyModel = trainLogisticRegression(tempOnlyTrain);
+  const tempOnlyProbs = tempOnlyTest.map((row) => predictProbability(tempOnlyModel, row.features));
+  const temperatureOnly = {
+    auc: round4(rocAuc(tempOnlyProbs, testLabels)),
+    brier: round4(brierScore(tempOnlyProbs, testLabels))
+  };
+  const ceilingProbs = test.map((row) => sigmoid(trueLogit(row.features)));
+  const generatorCeiling = {
+    auc: round4(rocAuc(ceilingProbs, testLabels)),
+    brier: round4(brierScore(ceilingProbs, testLabels))
+  };
+
   return {
     seed,
     cohortSize: cohort.length,
@@ -411,9 +465,12 @@ export function runDemo(seed = ML_SEED) {
     model,
     metrics,
     baseline,
+    baselines: { temperatureOnly, generatorCeiling },
     calibration,
     confidence,
     notice: MODEL_NOTICE,
-    calibrationNotice: CALIBRATION_NOTICE
+    calibrationNotice: CALIBRATION_NOTICE,
+    pipelineNotice: PIPELINE_NOTICE,
+    trainingLimitsNotice: TRAINING_LIMITS_NOTICE
   };
 }

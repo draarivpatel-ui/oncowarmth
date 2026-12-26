@@ -41,6 +41,7 @@
     <section id="preset-section" class="card" aria-labelledby="preset-heading">
       <h2 id="preset-heading"><span class="step-number">1</span> Choose a winter scenario</h2>
       <div id="preset-buttons" class="preset-buttons" role="group" aria-label="Curated patient personas"></div>
+      <p class="preset-actions"><button type="button" id="custom-start" class="btn">Start with my own details</button></p>
       <p id="preset-summary" class="preset-summary"></p>
     </section>
 
@@ -50,6 +51,13 @@
         <fieldset>
           <legend>Weather and cycle</legend>
           <div class="field-grid">
+            <label for="input-regimen">Chemotherapy regimen
+              <select id="input-regimen" name="regimen">
+                <option value="oxaliplatin" selected>Oxaliplatin / FOLFOX</option>
+                <option value="taxane">Taxane / Paclitaxel</option>
+                <option value="other">Other / General Chemo like R-CHOP</option>
+              </select>
+            </label>
             <label for="input-temp">Air temperature (F)
               <input type="number" id="input-temp" name="temp" step="0.1" min="-40" max="120" value="28">
             </label>
@@ -59,11 +67,12 @@
             <label for="input-cycle-day">Cycle day (1 to 21)
               <input type="number" id="input-cycle-day" name="cycleDay" step="1" min="1" max="21" value="3">
             </label>
-            <label for="input-cycle-count">Completed cycles
+            <label for="input-cycle-count">Current cycle number
               <input type="number" id="input-cycle-count" name="cycleCount" step="1" min="1" max="24" value="4">
             </label>
             <label for="input-cycle-length">Cycle length (days)
               <select id="input-cycle-length" name="cycleLength">
+                <option value="7">7 days (weekly)</option>
                 <option value="14">14 days</option>
                 <option value="21" selected>21 days</option>
               </select>
@@ -117,10 +126,17 @@
         <fieldset>
           <legend>Current symptoms</legend>
           <div class="field-grid">
-            <label for="input-oral-temp">Oral temperature (F)
-              <input type="number" id="input-oral-temp" name="oralTemp" step="0.1" min="90" max="110" value="98.9">
+            <label for="input-oral-temp">Oral temperature
+              <span class="temp-row">
+                <input type="number" id="input-oral-temp" name="oralTemp" step="0.1" value="98.9">
+                <select id="input-oral-temp-unit" name="oralTempUnit" aria-label="Oral temperature unit">
+                  <option value="F" selected>F</option>
+                  <option value="C">C</option>
+                </select>
+              </span>
             </label>
           </div>
+          <p class="field-hint" id="temp-hint" hidden></p>
           <div class="checkbox-grid">
             <label class="checkbox-label" for="flag-chills">
               <input type="checkbox" id="flag-chills" name="shakingChills"> Shaking chills or rigors
@@ -134,6 +150,12 @@
             <label class="checkbox-label" for="flag-vomiting">
               <input type="checkbox" id="flag-vomiting" name="persistentVomiting"> Persistent vomiting
             </label>
+            <label class="checkbox-label" for="flag-chestpain">
+              <input type="checkbox" id="flag-chestpain" name="chestPain"> Chest pain or pressure
+            </label>
+            <label class="checkbox-label" for="flag-bleeding">
+              <input type="checkbox" id="flag-bleeding" name="bleeding"> Bleeding that will not stop, or black or bloody stool
+            </label>
           </div>
         </fieldset>
       </form>
@@ -142,7 +164,7 @@
     <section id="thermal-section" class="card" aria-labelledby="thermal-heading">
       <h2 id="thermal-heading"><span class="step-number">3</span> Thermal Trigger Risk Index</h2>
       <div id="thermal-result" class="result-panel"></div>
-      <h3>24-hour winter comfort and wind-chill risk curve</h3>
+      <h3>24-hour winter comfort and wind-chill risk curve (illustrative daily pattern, not a forecast)</h3>
       <div id="chart-24h" class="chart-container"></div>
     </section>
 
@@ -165,8 +187,14 @@
     <section id="log-section" class="card" aria-labelledby="log-heading">
       <h2 id="log-heading"><span class="step-number">6</span> Caregiver symptom and temperature log</h2>
       <form id="log-form" class="log-form">
-        <label for="log-temp">Oral temperature (F)
-          <input type="number" id="log-temp" step="0.1" min="90" max="110" value="98.6" required>
+        <label for="log-temp">Oral temperature
+          <span class="temp-row">
+            <input type="number" id="log-temp" step="0.1" value="98.6">
+            <select id="log-temp-unit" aria-label="Log temperature unit">
+              <option value="F" selected>F</option>
+              <option value="C">C</option>
+            </select>
+          </span>
         </label>
         <label for="log-symptom">Symptom
           <select id="log-symptom">
@@ -177,6 +205,8 @@
             <option value="Shortness of breath">Shortness of breath</option>
             <option value="Vomiting">Vomiting</option>
             <option value="Confusion">New confusion or unusual drowsiness</option>
+            <option value="Chest pain or pressure">Chest pain or pressure</option>
+            <option value="Bleeding that will not stop, or black or bloody stool">Bleeding that will not stop, or black or bloody stool</option>
             <option value="Other">Other</option>
           </select>
         </label>
@@ -185,6 +215,8 @@
         </label>
         <button type="submit" class="btn btn-primary">Add log entry</button>
       </form>
+      <p class="field-hint" id="log-temp-hint" hidden></p>
+      <p class="notice" id="log-notes-notice" hidden></p>
       <div id="log-triage" class="redflag-banner" role="alert" hidden></div>
       <ul id="log-list" class="log-list"></ul>
       <h3>Logged oral temperatures</h3>

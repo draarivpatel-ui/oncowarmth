@@ -4,21 +4,37 @@ import {
   BOUNDARY_STATEMENT,
   BOUNDARY_SHORT,
   CSV_HEADER,
+  DEMO_DATA_STAMP,
   escapeHtml,
+  formatLocalTime,
+  entryHasUnreadNote,
+  entryAssessment,
+  loggedUrgentEntries,
+  triageSummaryText,
   buildCsv,
   canonicalJson,
   buildJsonReport,
   buildHandoffHtml
 } from '../src/engine/export.js';
 import { computeThermalRisk } from '../src/engine/thermal-risk.js';
-import { evaluateRedFlags, respiratoryExposureIndex, ANC_NOTICE } from '../src/engine/neutropenia.js';
+import {
+  evaluateRedFlags,
+  respiratoryExposureIndex,
+  ANC_NOTICE,
+  TRIAGE_BANNER,
+  GUIDANCE_TEMP_MISSING
+} from '../src/engine/neutropenia.js';
 import { runDemo } from '../src/engine/ml-triage.js';
 import { getPreset } from '../src/engine/presets.js';
 
 const SAMPLE_ENTRIES = [
-  { timestamp: '2027-01-04T09:00:00.000Z', tempF: 98.6, symptom: 'None', note: 'morning', triage: false },
-  { timestamp: '2027-01-04T15:30:00.000Z', tempF: 100.6, symptom: 'Chills', note: 'feeling cold, shaky', triage: true }
+  { timestamp: '2027-01-04T09:00:00.000Z', tempF: 98.6, symptom: 'None', note: '', triage: false },
+  { timestamp: '2027-01-04T15:30:00.000Z', tempF: 100.6, symptom: 'Chills', note: '', triage: true, banner: TRIAGE_BANNER }
 ];
+
+// Data rows start after the boundary comment, the triage summary line, and
+// the header row.
+const FIRST_DATA_ROW = 3;
 
 function sampleState(overrides = {}) {
   const preset = getPreset('folfox-cold-commute');
@@ -38,7 +54,12 @@ function sampleState(overrides = {}) {
         trainSize: demo.trainSize,
         testSize: demo.testSize,
         metrics: demo.metrics,
-        baseline: demo.baseline
+        baseline: demo.baseline,
+        baselines: demo.baselines,
+        calibration: demo.calibration,
+        confidence: demo.confidence,
+        pipelineNotice: demo.pipelineNotice,
+        trainingLimitsNotice: demo.trainingLimitsNotice
       },
       logEntries: SAMPLE_ENTRIES
     },
@@ -87,22 +108,35 @@ test('CSV header row is exact', () => {
   assert.equal(CSV_HEADER, 'timestamp,oral_temp_f,symptom,note,triage_flag');
 });
 
-test('CSV starts with the educational boundary comment', () => {
+test('CSV line 1 is the RFC-4180-quoted educational boundary comment', () => {
   const csv = buildCsv(SAMPLE_ENTRIES);
-  assert.ok(csv.startsWith('# ' + BOUNDARY_STATEMENT));
+  const firstLine = csv.split('\n')[0];
+  assert.equal(firstLine, '"# ' + BOUNDARY_STATEMENT + '"');
 });
 
-test('CSV contains one row per entry plus comment and header', () => {
+test('CSV line 2 carries the triage summary so the CSV never contradicts the log', () => {
+  const csv = buildCsv(SAMPLE_ENTRIES);
+  const lines = csv.split('\n');
+  assert.ok(lines[1].startsWith('"# Triage summary:'));
+  assert.ok(lines[1].includes('1 urgent log entry'));
+});
+
+test('CSV contains one row per entry plus boundary, summary, and header', () => {
   const csv = buildCsv(SAMPLE_ENTRIES);
   const lines = csv.trim().split('\n');
-  assert.equal(lines.length, 2 + SAMPLE_ENTRIES.length);
-  assert.equal(lines[1], CSV_HEADER);
+  assert.equal(lines.length, FIRST_DATA_ROW + SAMPLE_ENTRIES.length);
+  assert.equal(lines[2], CSV_HEADER);
 });
 
 test('CSV marks urgent entries', () => {
   const csv = buildCsv(SAMPLE_ENTRIES);
   assert.ok(csv.includes('URGENT'));
   assert.ok(csv.includes('none'));
+});
+
+test('CSV triage summary reports no urgent entries when the log is clear', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '', triage: false }]);
+  assert.ok(csv.includes('Triage summary: no urgent log entries.'));
 });
 
 test('CSV escapes commas in notes', () => {
@@ -120,10 +154,10 @@ test('CSV escapes newlines in notes', () => {
   assert.ok(csv.includes('"line1\nline2"'));
 });
 
-test('CSV with no entries still has comment and header', () => {
+test('CSV with no entries still has boundary, summary, and header', () => {
   const csv = buildCsv([]);
   const lines = csv.trim().split('\n');
-  assert.equal(lines.length, 2);
+  assert.equal(lines.length, FIRST_DATA_ROW);
 });
 
 test('CSV ends with a trailing newline', () => {
@@ -185,7 +219,7 @@ test('CSV neutralizes notes starting with multiple spaces then +', () => {
 test('CSV keeps numeric tempF values untouched (no apostrophe prefix)', () => {
   const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: 'ok', triage: false }]);
   const lines = csv.trim().split('\n');
-  const row = lines[2];
+  const row = lines[FIRST_DATA_ROW];
   assert.ok(row.includes(',98.6,'));
   assert.ok(!row.includes("'98.6"));
 });
@@ -193,7 +227,7 @@ test('CSV keeps numeric tempF values untouched (no apostrophe prefix)', () => {
 test('CSV keeps negative numeric values untouched', () => {
   const csv = buildCsv([{ timestamp: 't', tempF: -5.2, symptom: 'None', note: 'ok', triage: false }]);
   const lines = csv.trim().split('\n');
-  const row = lines[2];
+  const row = lines[FIRST_DATA_ROW];
   assert.ok(row.includes(',-5.2,'));
   assert.ok(!row.includes("'-5.2"));
 });
@@ -201,7 +235,7 @@ test('CSV keeps negative numeric values untouched', () => {
 test('CSV keeps zero numeric value untouched', () => {
   const csv = buildCsv([{ timestamp: 't', tempF: 0, symptom: 'None', note: 'ok', triage: false }]);
   const lines = csv.trim().split('\n');
-  const row = lines[2];
+  const row = lines[FIRST_DATA_ROW];
   assert.ok(row.includes(',0,'));
   assert.ok(!row.includes("'0"));
 });
@@ -238,7 +272,7 @@ test('CSV formula neutralization survives RFC 4180 quoting', () => {
 test('CSV numeric tempF stays numeric even when note is hostile', () => {
   const csv = buildCsv([{ timestamp: 't', tempF: 100.4, symptom: 'Chills', note: '=eval(x)', triage: true }]);
   const lines = csv.trim().split('\n');
-  const row = lines[2];
+  const row = lines[FIRST_DATA_ROW];
   assert.ok(row.includes(',100.4,'));
   assert.ok(row.includes("'=eval(x)"));
   assert.ok(!row.includes("'100.4"));
@@ -335,6 +369,16 @@ test('handoff HTML includes the thermal risk score and band', () => {
   assert.ok(html.includes(state.thermalRisk.band));
 });
 
+test('handoff HTML omits the triage banner when not urgent and the log is clear', () => {
+  const state = sampleState();
+  state.logEntries = [];
+  state.neutropenia.redFlags = evaluateRedFlags({ tempF: 98.6 });
+  const html = buildHandoffHtml(state);
+  assert.ok(!html.includes('Call Oncology Triage Line Now'));
+  assert.ok(!html.includes('Call 911'));
+  assert.ok(html.includes('No urgent red flags'));
+});
+
 test('handoff HTML shows the triage banner when red flags are urgent', () => {
   const state = sampleState();
   state.neutropenia.redFlags = evaluateRedFlags({ tempF: 100.6, shakingChills: true });
@@ -342,12 +386,71 @@ test('handoff HTML shows the triage banner when red flags are urgent', () => {
   assert.ok(html.includes('Call Oncology Triage Line Now'));
 });
 
-test('handoff HTML omits the triage banner when not urgent', () => {
+test('handoff HTML never says no urgent red flags while the log holds an urgent entry', () => {
   const state = sampleState();
   state.neutropenia.redFlags = evaluateRedFlags({ tempF: 98.6 });
   const html = buildHandoffHtml(state);
-  assert.ok(!html.includes('Call Oncology Triage Line Now'));
-  assert.ok(html.includes('No urgent red flags'));
+  assert.ok(!html.includes('No urgent red flags'));
+  assert.ok(html.includes('URGENT logged red flags'));
+});
+
+test('handoff HTML prints the URGENT box at the top with time, temperature, and symptom', () => {
+  const state = sampleState();
+  state.neutropenia.redFlags = evaluateRedFlags({ tempF: 98.6 });
+  const html = buildHandoffHtml(state);
+  const urgentIdx = html.indexOf('URGENT logged red flags');
+  const scenarioIdx = html.indexOf('<h2>Scenario</h2>');
+  assert.ok(urgentIdx !== -1, 'urgent box missing');
+  assert.ok(urgentIdx < scenarioIdx, 'urgent box must sit above the scenario section');
+  assert.ok(html.includes('100.6 F'));
+  assert.ok(html.includes('Chills'));
+  assert.ok(html.includes(formatLocalTime('2027-01-04T15:30:00.000Z')));
+});
+
+test('handoff HTML never shows reassurance for an unassessed temperature', () => {
+  const state = sampleState();
+  state.logEntries = [];
+  state.neutropenia.redFlags = evaluateRedFlags({ tempF: null });
+  const html = buildHandoffHtml(state);
+  assert.ok(!html.includes('No urgent red flags'));
+  assert.ok(html.includes(GUIDANCE_TEMP_MISSING));
+});
+
+test('handoff HTML exports unread note rows as not assessed, never none', () => {
+  const state = sampleState();
+  state.logEntries = [
+    { timestamp: '2027-01-04T09:00:00.000Z', tempF: 98.6, symptom: 'Other', note: '', triage: false },
+    { timestamp: '2027-01-04T10:00:00.000Z', tempF: 98.6, symptom: 'None', note: 'felt warm', triage: false },
+    { timestamp: '2027-01-04T11:00:00.000Z', tempF: 98.6, symptom: 'None', note: '', triage: false }
+  ];
+  const html = buildHandoffHtml(state);
+  const logTable = html.slice(html.indexOf('<th>Assessment</th>'));
+  const rows = logTable.split('<tr><td>').slice(1);
+  assert.equal(rows.length, 3);
+  assert.ok(rows[0].includes('not assessed'));
+  assert.ok(rows[1].includes('not assessed'));
+  assert.ok(rows[2].includes('<td>none</td>'));
+  assert.ok(!rows[0].includes('<td>none</td>'));
+  assert.ok(!rows[1].includes('<td>none</td>'));
+});
+
+test('handoff HTML stamps untouched persona exports as demo data', () => {
+  const state = sampleState({ demoData: true });
+  const html = buildHandoffHtml(state);
+  assert.ok(html.includes(DEMO_DATA_STAMP));
+});
+
+test('handoff HTML omits the demo stamp for custom entries', () => {
+  const html = buildHandoffHtml(sampleState({ demoData: false }));
+  assert.ok(!html.includes(DEMO_DATA_STAMP));
+});
+
+test('handoff HTML uses human-readable local times instead of raw ISO strings', () => {
+  const state = sampleState();
+  state.logEntries = [{ timestamp: '2027-01-04T09:00:00.000Z', tempF: 98.6, symptom: 'None', note: '', triage: false }];
+  const html = buildHandoffHtml(state);
+  assert.ok(!html.includes('2027-01-04T09:00:00.000Z'));
+  assert.ok(html.includes(formatLocalTime('2027-01-04T09:00:00.000Z')));
 });
 
 test('handoff HTML escapes user notes', () => {
@@ -360,7 +463,7 @@ test('handoff HTML escapes user notes', () => {
 
 test('handoff HTML includes the caregiver log rows', () => {
   const html = buildHandoffHtml(sampleState());
-  assert.ok(html.includes('2027-01-04T09:00:00.000Z'));
+  assert.ok(html.includes(formatLocalTime('2027-01-04T09:00:00.000Z')));
   assert.ok(html.includes('URGENT'));
 });
 
@@ -387,4 +490,129 @@ test('handoff HTML is a complete document', () => {
   const html = buildHandoffHtml(sampleState());
   assert.ok(html.startsWith('<!DOCTYPE html>'));
   assert.ok(html.includes('</html>'));
+});
+
+// ---------- Unread notes and assessment ----------
+
+test('entryHasUnreadNote flags the Other symptom and any non-empty note', () => {
+  assert.equal(entryHasUnreadNote({ symptom: 'Other', note: '' }), true);
+  assert.equal(entryHasUnreadNote({ symptom: 'None', note: 'felt warm' }), true);
+  assert.equal(entryHasUnreadNote({ symptom: 'None', note: '   ' }), false);
+  assert.equal(entryHasUnreadNote({ symptom: 'None', note: '' }), false);
+  assert.equal(entryHasUnreadNote(null), false);
+});
+
+test('entryAssessment never returns none for unread rows', () => {
+  assert.equal(entryAssessment({ symptom: 'Other', note: '', triage: false }), 'not assessed');
+  assert.equal(entryAssessment({ symptom: 'None', note: 'x', triage: false }), 'not assessed');
+  assert.equal(entryAssessment({ symptom: 'None', note: 'x', triage: true }), 'not assessed');
+  assert.equal(entryAssessment({ symptom: 'None', note: '', triage: true }), 'URGENT');
+  assert.equal(entryAssessment({ symptom: 'None', note: '', triage: false }), 'none');
+});
+
+test('CSV exports unread rows as not assessed', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'Other', note: '', triage: false }]);
+  const row = csv.trim().split('\n')[FIRST_DATA_ROW];
+  assert.ok(row.endsWith(',not assessed'));
+  assert.ok(!row.endsWith(',none'));
+});
+
+test('CSV demo stamp line appears only in demo mode', () => {
+  const demo = buildCsv([], { demoData: true });
+  assert.ok(demo.split('\n')[1].includes(DEMO_DATA_STAMP));
+  const custom = buildCsv([], { demoData: false });
+  assert.ok(!custom.includes(DEMO_DATA_STAMP));
+});
+
+test('loggedUrgentEntries collects every triage entry regardless of age', () => {
+  const entries = [
+    { timestamp: '2020-01-01T00:00:00.000Z', triage: true },
+    { timestamp: '2027-01-04T09:00:00.000Z', triage: false },
+    { timestamp: '2027-01-04T10:00:00.000Z', triage: true }
+  ];
+  assert.equal(loggedUrgentEntries(entries).length, 2);
+  assert.deepEqual(loggedUrgentEntries(null), []);
+});
+
+test('triageSummaryText names the most recent urgent entry', () => {
+  const text = triageSummaryText(SAMPLE_ENTRIES);
+  assert.ok(text.includes('1 urgent log entry'));
+  assert.ok(text.includes('100.6 F'));
+  assert.ok(text.includes('Chills'));
+  assert.equal(triageSummaryText([]), 'Triage summary: no urgent log entries.');
+});
+
+test('formatLocalTime renders a human-readable string and tolerates bad input', () => {
+  const formatted = formatLocalTime('2027-01-04T09:00:00.000Z');
+  assert.ok(formatted.includes('2027'));
+  assert.ok(!formatted.includes('T'));
+  assert.equal(formatLocalTime('not-a-date'), 'not-a-date');
+});
+
+// ---------- JSON report additions ----------
+
+test('JSON report coerces undefined to null and never throws', () => {
+  const state = sampleState();
+  state.preset = { id: undefined, name: undefined, regimen: undefined };
+  state.thermalRisk = { score: 10, band: 'Low', input: { tempF: undefined, cycleDay: undefined } };
+  state.mlDemo = { notice: 'x', metrics: undefined, baseline: undefined };
+  state.logEntries = [{ timestamp: undefined, tempF: undefined, symptom: undefined, note: undefined }];
+  let report = null;
+  assert.doesNotThrow(() => {
+    report = JSON.parse(buildJsonReport(state));
+  });
+  assert.equal(report.preset.id, null);
+  assert.equal(report.thermalRisk.input.tempF, null);
+  assert.equal(report.thermalRisk.input.cycleDay, null);
+  assert.equal(report.caregiverLog[0].tempF, null);
+  assert.equal(report.mlDemo.metrics, null);
+});
+
+test('canonicalJson coerces undefined values to null', () => {
+  assert.equal(canonicalJson({ a: undefined, b: 1 }), '{"a":null,"b":1}');
+  assert.equal(canonicalJson([undefined]), '[null]');
+  assert.equal(canonicalJson(undefined), 'null');
+});
+
+test('JSON report includes cycle day, cycle count, air temperature, calibration, and CIs', () => {
+  const report = JSON.parse(buildJsonReport(sampleState()));
+  assert.equal(report.thermalRisk.input.cycleDay, 3);
+  assert.equal(report.thermalRisk.input.cycleCount, 4);
+  assert.equal(report.thermalRisk.input.tempF, 28);
+  assert.ok(report.mlDemo.calibration && typeof report.mlDemo.calibration.ece === 'number');
+  assert.ok(report.mlDemo.confidence && typeof report.mlDemo.confidence.auc.low === 'number');
+  assert.ok(report.mlDemo.baselines && typeof report.mlDemo.baselines.temperatureOnly.auc === 'number');
+});
+
+test('JSON report triage summary reflects current inputs and the log', () => {
+  const clear = JSON.parse(buildJsonReport(sampleState({ logEntries: [] })));
+  assert.equal(clear.triageSummary.loggedUrgentCount, 0);
+  assert.equal(clear.triageSummary.anyUrgent, false);
+
+  const withLog = JSON.parse(buildJsonReport(sampleState()));
+  assert.equal(withLog.triageSummary.loggedUrgentCount, 1);
+  assert.equal(withLog.triageSummary.anyUrgent, true);
+  assert.equal(withLog.triageSummary.loggedUrgent[0].tempF, 100.6);
+
+  const state = sampleState({ logEntries: [] });
+  state.neutropenia.redFlags = evaluateRedFlags({ tempF: 100.6 });
+  const current = JSON.parse(buildJsonReport(state));
+  assert.equal(current.triageSummary.currentUrgent, true);
+  assert.equal(current.triageSummary.anyUrgent, true);
+});
+
+test('JSON report caregiver log carries the assessment field', () => {
+  const state = sampleState();
+  state.logEntries = [{ timestamp: 't', tempF: 98.6, symptom: 'Other', note: '', triage: false }];
+  const report = JSON.parse(buildJsonReport(state));
+  assert.equal(report.caregiverLog[0].assessment, 'not assessed');
+});
+
+test('JSON report carries the demo data stamp only in demo mode', () => {
+  const demo = JSON.parse(buildJsonReport(sampleState({ demoData: true })));
+  assert.equal(demo.demoData, true);
+  assert.equal(demo.demoDataStamp, DEMO_DATA_STAMP);
+  const custom = JSON.parse(buildJsonReport(sampleState({ demoData: false })));
+  assert.equal(custom.demoData, false);
+  assert.equal(custom.demoDataStamp, null);
 });

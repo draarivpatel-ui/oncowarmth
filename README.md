@@ -1,6 +1,6 @@
 # OncoWarmth
 
-An offline-first, zero-backend educational web companion that helps people undergoing oncology treatment plan winter days safely: cold-induced peripheral neuropathy (CIPN) thermal risk, febrile neutropenia awareness, and a caregiver symptom log, all running entirely on the patient's device.
+An offline-first, zero-backend educational web companion that helps people undergoing oncology treatment plan winter days safely: chemotherapy-induced peripheral neuropathy (CIPN), including oxaliplatin cold dysesthesia, thermal risk, febrile neutropenia awareness, and a caregiver symptom log, all running entirely on the patient's device.
 
 Built for the **CodeTheCure Winter Hackathon: Advancing the Future of Oncology**, category **Patient Experience & Support**.
 
@@ -26,37 +26,42 @@ Built for the **CodeTheCure Winter Hackathon: Advancing the Future of Oncology**
 
 1. **CIPN Thermal Risk Engine** (`src/engine/thermal-risk.js`)
    - NWS wind chill formula (valid for T <= 50 F and wind >= 3 mph) with a continuous transition outside that domain, plus F/C and mph/km-h conversion.
-   - Post-infusion cold-sensitivity curve across cycle days 1..14: acute oxaliplatin cold hyperalgesia peaks on days 1..5 and tapers gradually, while cumulative cycle count raises baseline sensitivity.
+   - Regimen-gated cold sensitivity: the day-3 acute cold dysesthesia curve applies only to oxaliplatin, taxanes carry cumulative baseline sensitivity, and other regimens get general cold comfort. For oxaliplatin cycle days 1 to 5 the score enforces at least a Moderate floor and cold-drink, cold-food, and bare-metal guidance is always shown.
    - Contact-surface thermal shock risk: iced drinks, refrigerated items, bare metal (doorknobs, steering wheels, cart handles), and cold air inhalation (pharyngolaryngeal dysesthesia risk).
    - Transparent 0-100 **Thermal Trigger Risk Index** with severity band (Low, Moderate, Elevated, High), full component breakdown, and tailored winter protection actions (insulated gloves, nose/mouth scarf buffer, warm beverage swap, pre-warmed car cabin).
 2. **Winter Febrile Neutropenia & ANC Nadir Timeline** (`src/engine/neutropenia.js`)
-   - Deterministic illustrative ANC trajectory across 14-day or 21-day cycles with the expected day 7..14 nadir trough, clearly labeled as a textbook trajectory and not a lab measurement.
+   - Deterministic illustrative ANC trajectory across 7-day (weekly), 14-day, or 21-day cycles with the expected nadir trough, clearly labeled as a textbook trajectory and not a lab measurement.
    - Winter respiratory exposure index combining indoor crowd density, room ventilation, mask tier (None, Surgical, KN95/N95), and humidity.
-   - Standard oncology red-flag evaluator: oral temp >= 100.4 F / 38.0 C, shaking chills, shortness of breath, confusion, persistent vomiting all raise an immediate **Call Oncology Triage Line Now** banner.
-3. **On-Device Trained ML Symptom-Escalation Model** (`src/engine/ml-triage.js`)
+   - Standard oncology red-flag evaluator with seven flags (oral temp >= 100.4 F / 38.0 C, shaking chills, shortness of breath, confusion, persistent vomiting, chest pain, bleeding) and tiered guidance: breathing trouble, confusion, chest pain, or heavy bleeding say call 911 first, then the oncology team; fever or chills say call the oncology line now and do not take acetaminophen, ibuprofen, or aspirin first.
+   - 24-hour logged-emergency persistence: a logged red flag stays active across later normal readings and page reloads until the caregiver taps "I have spoken to the care team".
+3. **Temperature Safety** (`src/engine/temperature.js`)
+   - F/C unit selectors on both temperature inputs. A blank field is never treated as 98.6 F: it parses to null and the app says "Temperature not entered, fever not assessed".
+   - Values outside 90 to 110 F (or 32 to 43.5 C) are invalid, never measurements, and reassurance text is never shown for them. A Celsius-like value (35 to 43) typed into a Fahrenheit field earns an explicit hint such as "Did you mean 38.9 C (102.0 F)?".
+4. **On-Device Trained ML Symptom-Escalation Model** (`src/engine/ml-triage.js`)
    - Genuine in-browser L2-regularized logistic regression trained with deterministic fixed-step gradient descent on a seeded 300-patient-day synthetic winter oncology cohort (210 train / 90 held-out test, zero target leakage).
-   - Reports exact held-out ROC-AUC, Brier score, precision, recall, and F1 versus a naive majority baseline, plus 10-bin Expected Calibration Error (ECE) with a full reliability table and seeded 1,000-iteration bootstrap 95% confidence intervals on held-out ROC-AUC and Brier score, all labeled as a synthetic educational demonstration.
-4. **Curated Personas, Caregiver Log & Exports** (`src/engine/presets.js`, `src/engine/export.js`, `src/app.js`)
-   - Four realistic winter scenarios: FOLFOX Cycle 4 Cold Commute, R-CHOP Day-10 Nadir Watch, Weekly Paclitaxel Winter Errands, and Warm Recovery Day.
-   - Interactive SVG charts: 24-hour wind-chill and risk curve, cycle ANC nadir and cold-sensitivity dual timeline, and caregiver oral-temperature log chart.
-   - Caregiver symptom and oral temperature log persisted in `localStorage` with instant triage banner.
-   - Exports: printable one-page Oncology Clinic Handoff Summary, CSV log, and deterministic JSON report. Every export carries the educational boundary statement.
-5. **Show me tour**: a 6-step, non-blocking docked tour with a Reset Demo button.
-6. **Accessibility-first UI**: warm clinical-editorial aesthetic, light/dark themes, Large-Text Caregiver Mode (20px base), WCAG AA contrast, keyboard navigation with visible focus, `prefers-reduced-motion` support, and `[hidden] { display: none !important; }`.
+   - Reports exact held-out ROC-AUC, Brier score, precision, recall, and F1 versus a naive majority baseline, plus honest comparison baselines (temperature-only model and true generator ceiling), 10-bin Expected Calibration Error (ECE) with a full reliability table, and seeded 1,000-iteration bootstrap 95% confidence intervals, all labeled as a synthetic educational demonstration.
+   - Red flags always hide the numeric score ("Model output hidden: red flags always override this demo."), displayed probabilities cap at "over 99 percent" (never 100 percent), and the model's blind spots (breathing, confusion, vomiting, chest pain, bleeding) are stated next to every estimate.
+5. **Curated Personas, Caregiver Log & Exports** (`src/engine/presets.js`, `src/engine/export.js`, `src/app.js`)
+   - Four realistic winter scenarios: FOLFOX Cycle 4 Cold Commute, R-CHOP Day-10 Nadir Watch, Weekly Paclitaxel Winter Errands (7-day cadence), and Warm Recovery Day. A "Start with my own details" button clears to custom fields, any manual edit switches the persona label to Custom, and untouched persona exports are stamped "DEMO DATA, NOT A PATIENT".
+   - Interactive SVG charts: 24-hour wind-chill and risk curve (labeled "illustrative daily pattern, not a forecast"), cycle ANC nadir and cold-sensitivity dual timeline, and caregiver oral-temperature log chart.
+   - Caregiver symptom and oral temperature log persisted in `localStorage` with instant tiered triage banner. Free-text notes and the Other symptom are never read by the app: the UI says so, and those rows export as "not assessed", never "none".
+   - Exports that never contradict the log: printable one-page Oncology Clinic Handoff Summary with an URGENT box at the top when the log holds an emergency, CSV with an RFC-4180-quoted boundary line and a triage summary line, and a deterministic JSON report with cycle day, cycle count, air temperature, calibration, confidence intervals, and a triage summary. Every export carries the educational boundary statement.
+6. **Show me tour**: a 6-step, non-blocking docked tour with a Reset Demo button.
+7. **Accessibility-first UI**: warm clinical-editorial aesthetic, light/dark themes, Large-Text Caregiver Mode (20px base), WCAG AA contrast, keyboard navigation with visible focus, `prefers-reduced-motion` support, `[hidden] { display: none !important; }`, and mobile tap targets of at least 44px including a "Log a symptom" jump button in the hero.
 
 ## Quick start
 
 No build step, no dependencies, no backend.
 
-```bash
-# Option 1: open the file directly
-open index.html
+**Live demo:** https://aariv.xyz/oncowarmth/
 
-# Option 2: serve locally (enables the service worker for offline use)
+```bash
+# Serve locally (enables the service worker for offline use).
+# ES modules do not load over file:// in Chrome, so use a local server.
 python3 -m http.server 8000
 # then visit http://localhost:8000
 
-# Run the test suite (927 deterministic tests)
+# Run the test suite (1064 deterministic tests)
 npm test
 
 # Run the static hygiene checks
@@ -70,22 +75,24 @@ Requires Node.js >= 20 only for tests and checks. The app itself is plain HTML, 
 ```text
 index.html              App shell and all UI copy
 styles.css              Themes, layout, print styles, accessibility rules
-manifest.webmanifest    PWA manifest
-sw.js                   Service worker (cache prefix oncowarmth-v6 only)
+manifest.webmanifest    PWA manifest with local 192 and 512 icons
+sw.js                   Service worker (cache prefix oncowarmth-v7 only)
 .nojekyll               0-byte file for static hosts
+icons/                  Locally generated PNG icons (192, 512)
 src/
   app.js                UI controller (DOM wiring, Show me tour, exports)
   charts.js             Pure SVG chart builders (Node-testable)
   storage.js            localStorage persistence with injectable backend
   engine/
     prng.js             Seeded mulberry32 PRNG (no platform randomness anywhere)
-    thermal-risk.js     Wind chill, sensitivity curves, risk index, 24h curve
-    neutropenia.js      ANC trajectory, exposure index, red-flag evaluator
-    ml-triage.js        Logistic regression, cohort, metrics
+    thermal-risk.js     Wind chill, regimen-gated sensitivity, risk index, 24h curve
+    temperature.js      Temperature parsing, unit conversion, plausibility guards
+    neutropenia.js      ANC trajectory, exposure index, red flags, urgent persistence
+    ml-triage.js        Logistic regression, cohort, metrics, honest baselines
     presets.js          Four curated personas
     export.js           CSV, canonical JSON, printable handoff builders
 scripts/check.mjs       Static hygiene checker
-tests/*.test.mjs        927 deterministic Node tests
+tests/*.test.mjs        1064 deterministic Node tests
 ```
 
 Hard constraints honored throughout:
@@ -94,23 +101,33 @@ Hard constraints honored throughout:
 - Zero calls to the platform random generator anywhere; all synthetic data comes from seeded mulberry32 streams.
 - Zero em dashes or en dashes in documentation and UI copy.
 - Zero absolute home-directory paths and zero personal PII (age, school, state).
-- Service worker cache names use the `oncowarmth-v6` prefix only.
+- Service worker cache names use the `oncowarmth-v7` prefix only.
 
 ## How the engines work
 
 **Wind chill.** The National Weather Service (NWS) formula `35.74 + 0.6215T - 35.75V^0.16 + 0.4275T*V^0.16` (T in F, V in mph) applies for T <= 50 F and V >= 3 mph. Outside that domain the engine blends continuously back to the air temperature, so the curve never jumps, and the result is clamped so wind chill never exceeds air temperature.
 
-**Cold sensitivity.** Acute sensitivity follows a Gaussian peaking on cycle day 3 (plateau across days 1..5, near zero by day 14), modeling the established oxaliplatin acute cold-induced neuropathy window that peaks in days 1 to 5 post-infusion. Baseline sensitivity grows 0.15 per additional cycle beyond the first, capped at 0.6. The combined value is normalized to 0..1.
+**Cold sensitivity and regimen gating.** Acute sensitivity follows a Gaussian peaking on cycle day 3 (plateau across days 1..5, near zero by day 14), modeling the established oxaliplatin acute cold dysesthesia window that peaks in days 1 to 5 post-infusion. Baseline sensitivity grows 0.15 per additional cycle beyond the first, capped at 0.6. The regimen selector gates these curves: oxaliplatin combines acute and baseline, taxanes carry the cumulative baseline only, and other regimens carry a flat general cold-comfort value. For oxaliplatin cycle days 1 to 5 the risk score enforces at least a Moderate floor (25) because acute cold dysesthesia can be triggered even in mild weather, and cold-drink, cold-food, and bare-metal guidance is always displayed in that window. The combined value is normalized to 0..1.
 
-**Risk index.** Four transparent components sum to 100 points: wind chill severity (40), post-infusion sensitivity (30), contact shock (20), and airway exposure (10). Bands: Low < 25, Moderate 25-49, Elevated 50-74, High >= 75.
+**Risk index.** Four transparent components sum to 100 points: wind chill severity (40), post-infusion sensitivity (30), contact shock (20), and airway exposure (10). Bands: Low < 25, Moderate 25-49, Elevated 50-74, High >= 75. Outdoor exposure minutes drive the pre-warm-car and exposure-limiting guidance and the daily pattern chart; the 0-100 index itself rates conditions, not duration, and the UI says so next to the score.
 
-**ANC trajectory.** An illustrative Gaussian dip from a 3000 cells/uL baseline to a 500 cells/uL nadir on day 9 (14-day cycles) or day 10 (21-day cycles), recovering toward baseline. The values and curve shape are illustrative textbook choices, not cited lab reference ranges, and the timeline is always labeled illustrative.
+**ANC trajectory.** An illustrative Gaussian dip from a 3000 cells/uL baseline to a 500 cells/uL nadir on day 5 (7-day weekly cycles), day 9 (14-day cycles), or day 10 (21-day cycles), recovering toward baseline. The values and curve shape are illustrative textbook choices, not cited lab reference ranges, and the timeline is always labeled illustrative.
 
 **Exposure index.** Weighted sum (0..100) of crowd density (35%), poor ventilation (25%), mask gap (25%), and dry air below 40% humidity (15%).
 
-**ML demo.** Six features (fever magnitude, nadir proximity, wind severity, crowd density, mask protection, low ANC) feed an L2-regularized logistic regression trained for 4000 fixed-step gradient descent iterations. Features are standardized using training-split statistics only. Labels come from a fixed ground-truth logistic process plus seeded Bernoulli sampling, so the entire run is reproducible. Held-out evaluation includes a deterministic 10-bin Expected Calibration Error with a full reliability table (bin range, count, mean predicted probability, observed positive rate) and seeded 1,000-iteration bootstrap 95% confidence intervals on ROC-AUC and Brier score. The synthetic benchmark uses logistic ground truth for educational demonstration; real clinical calibration requires hospital validation data.
+**Temperature parsing.** Both oral temperature inputs carry an F/C unit selector. A blank field parses to null (never a silent 98.6 F default) and every consumer says "fever not assessed". Values outside 90 to 110 F or 32 to 43.5 C are invalid entry errors: no reassurance text is shown for them, and a Celsius-like value (35 to 43) typed into a Fahrenheit field produces a conversion hint such as "Did you mean 38.9 C (102.0 F)?".
 
-**Standards versus heuristics.** The wind chill formula (National Weather Service), the febrile neutropenia threshold of oral temperature >= 100.4 F / 38.0 C, and the oxaliplatin acute cold-induced neuropathy window peaking in days 1 to 5 post-infusion are established standards. The Gaussian curve shapes (sigma 2.5), the 0.15 baseline increment per additional cycle, the 0.35 / 0.30 / 0.35 contact factor weights, and the illustrative ANC values (3000 baseline, 500 nadir) are educational heuristic parameters chosen for demonstration. They are not published constants, are not fitted to patient data, and no literature citation is claimed for them.
+**Red flags and tiered guidance.** Seven flags raise the urgent banner: oral temp >= 100.4 F / 38.0 C, shaking chills, shortness of breath, confusion, persistent vomiting, chest pain, and bleeding. Guidance is tiered by severity: breathing trouble, confusion, chest pain, or heavy bleeding say "Call 911 or your local emergency number now, then your oncology team."; fever or chills say "Call your oncology line now. Do not take acetaminophen, ibuprofen or aspirin before talking with them."; with no flags and a valid temperature the app says "This does not rule out infection. Steroids and fever reducers can hide a fever."
+
+**Logged-emergency persistence.** Log entries flagged urgent stay active for 24 hours. The active urgent state is re-derived on page load and after every new entry, so adding a 98.6 F reading after a 102.5 F emergency never hides it. The hero keeps the urgent alert visible until the caregiver taps "I have spoken to the care team", which is persisted in localStorage; current-input urgency always shows regardless of acknowledgment.
+
+**Unread notes.** The app never reads free-text notes or the Other symptom. The log form displays "This app does not read notes. If you are worried, call your care team." whenever either is present, and those rows export as "not assessed" instead of "none" so a handoff never implies they were reviewed.
+
+**ML demo.** Six features (fever magnitude, nadir proximity, wind severity, crowd density, mask protection, low ANC) feed an L2-regularized logistic regression trained for 4000 fixed-step gradient descent iterations. Features are standardized using training-split statistics only. Labels come from a fixed ground-truth logistic process plus seeded Bernoulli sampling, so the entire run is reproducible. Held-out evaluation includes a deterministic 10-bin Expected Calibration Error with a full reliability table (bin range, count, mean predicted probability, observed positive rate) and seeded 1,000-iteration bootstrap 95% confidence intervals on ROC-AUC and Brier score. Honest comparison baselines are reported alongside: a temperature-only logistic model (AUC 0.8905) and the true generator ceiling (AUC 0.9243). The model has the same form as the label generator, so this tests the pipeline, not clinical value. Training limits are disclosed: the synthetic cohort varies ANC independently of cycle day, and oral temperature spans only 97.8 to 100.8 F. When red flags are active the numeric score is hidden entirely, and displayed probabilities cap at "over 99 percent".
+
+**Export consistency.** Every export computes logged urgent entries from the caregiver log. If any exist, the printable handoff prints an URGENT box at the top with timestamp, temperature, and symptom, the JSON report carries the same urgent summary, and the CSV carries a triage summary line. "No urgent red flags" text appears only when current inputs and log entries are both clear and a valid temperature was entered. The CSV boundary line is RFC-4180 quoted so its commas never split columns, JSON coerces any undefined to null so an export never throws, and printouts use human-readable local times.
+
+**Standards versus heuristics.** The wind chill formula (National Weather Service), the febrile neutropenia threshold of oral temperature >= 100.4 F / 38.0 C (CDC guidance for people with cancer: https://www.cdc.gov/cancer-preventing-infections/patients/fever.html), and the oxaliplatin acute cold dysesthesia window peaking in days 1 to 5 post-infusion (N08CB trial, 346 patients on FOLFOX: https://pubmed.ncbi.nlm.nih.gov/26282635/) are established standards. The Gaussian curve shapes (sigma 2.5), the 0.15 baseline increment per additional cycle, the 0.35 / 0.30 / 0.35 contact factor weights, the general cold-comfort value, and the illustrative ANC values (3000 baseline, 500 nadir) are educational heuristic parameters chosen for demonstration. They are not published constants, are not fitted to patient data, and no literature citation is claimed for them.
 
 ## Verified results
 
@@ -118,10 +135,10 @@ Measured by running the engines on the four curated presets (see `tests/presets.
 
 | Persona | Thermal Risk | Band | Wind chill | ANC nadir (illustrative) | Exposure index | Red flags | ML escalation estimate |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| FOLFOX Cycle 4 Cold Commute | 68.3 | Elevated | 16.5 F | 500 cells/uL, day 9 (14-day) | 44.0 | none | 5.4% |
-| R-CHOP Day-10 Nadir Watch | 26.3 | Moderate | 27.3 F | 500 cells/uL, day 10 (21-day) | 70.9 | fever + chills (urgent banner) | 99.7% |
-| Weekly Paclitaxel Winter Errands | 54.4 | Elevated | 23.7 F | 500 cells/uL, day 9 (14-day) | 37.9 | none | 1.6% |
-| Warm Recovery Day | 6.4 | Low | 44.2 F | 500 cells/uL, day 10 (21-day) | 32.8 | none | 8.4% |
+| FOLFOX Cycle 4 Cold Commute | 68.3 | Elevated | 16.5 F | 500 cells/uL, day 9 (14-day) | 44.0 | none | 5% |
+| R-CHOP Day-10 Nadir Watch | 25.0 | Moderate | 27.3 F | 500 cells/uL, day 10 (21-day) | 70.9 | fever + chills (urgent banner) | over 99 percent (score hidden while urgent) |
+| Weekly Paclitaxel Winter Errands | 40.8 | Moderate | 23.7 F | 500 cells/uL, day 5 (7-day) | 37.9 | none | 7% |
+| Warm Recovery Day | 8.3 | Low | 44.2 F | 500 cells/uL, day 10 (21-day) | 32.8 | none | 8% |
 
 Held-out ML metrics (90 test patient-days, seed 20270105) versus the naive majority baseline:
 
@@ -133,6 +150,15 @@ Held-out ML metrics (90 test patient-days, seed 20270105) versus the naive major
 | Recall | 0.8293 | 0.0000 |
 | F1 | 0.8293 | 0.0000 |
 | Accuracy | 0.8444 | 0.5444 |
+
+Honest comparison baselines on the same held-out rows:
+
+| Model | ROC-AUC | Brier score |
+| --- | --- | --- |
+| Full logistic model (6 features) | 0.9149 | 0.1150 |
+| Temperature only (1 feature) | 0.8905 | 0.1251 |
+| True generator ceiling | 0.9243 | 0.1072 |
+| Majority baseline | 0.5000 | 0.2480 |
 
 Held-out calibration and uncertainty (seeded, deterministic):
 
@@ -146,21 +172,21 @@ The full 10-bin reliability table (bin range, count, mean predicted probability,
 
 ## Tests and static checks
 
-- `npm test` runs **927 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, sensitivity curve shape, risk index bounds and monotonicity in temperature, wind, and cycle count, ANC curve bounds and nadir placement, the 100.4 F / 38.0 C fever threshold, the caregiver log red-flag path (Confusion raises the urgent triage banner), exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs through the full split+train pipeline), 10-bin ECE and reliability table correctness, seeded bootstrap 95% CI determinism and containment, all four presets, CSV/JSON/printable exports, chart math, colorblind-safe chart and ribbon pattern encoding, single-live-region accessibility structure, storage behavior, PRNG reference sequences, and full-pipeline determinism.
-- `npm run check` runs **38 static checks** (`scripts/check.mjs`): syntax check on every JS/MJS file, zero external runtime URLs, zero platform random calls, zero absolute home paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, package.json contract, manifest validity, service worker cache prefix, boundary statement presence, and ES module named-import verification (43 named imports verified across 9 modules).
+- `npm test` runs **1064 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, regimen-gated sensitivity curves and the oxaliplatin days 1-5 Moderate floor with always-on guidance, risk index bounds and monotonicity, ANC curve bounds and nadir placement across 7/14/21-day cycles, temperature parsing (blank to null, invalid ranges, Celsius hints, F/C conversion), the 100.4 F / 38.0 C fever threshold, tiered 911 and oncology-line guidance for all seven red flags, 24-hour logged-emergency persistence until acknowledgment, unread-notes "not assessed" exports, export contradiction prevention across CSV/JSON/handoff, ML score hiding and probability capping, honest ML baselines, exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs through the full split+train pipeline), 10-bin ECE and reliability table correctness, seeded bootstrap 95% CI determinism and containment, all four presets, CSV/JSON/printable exports, chart math, colorblind-safe chart and ribbon pattern encoding, single-live-region accessibility structure, storage behavior, PRNG reference sequences, and full-pipeline determinism.
+- `npm run check` runs **41 static checks** (`scripts/check.mjs`): syntax check on every JS/MJS file, zero external runtime URLs, zero platform random calls, zero absolute home paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, package.json contract, manifest validity, service worker cache prefix, boundary statement presence, and ES module named-import verification (59 named imports verified across 10 modules).
 
 ## Accessibility
 
 - Semantic landmarks, skip link, labeled form controls, a single visually hidden `aria-live="polite"` status region that announces only urgent-triage and risk-band changes (never on every keystroke), and `role="alert"` triage banners.
 - Cycle charts and the cycle ribbon differentiate the ANC and cold-sensitivity series by line and fill pattern (dashed versus solid, striped versus solid bars) as well as by color, so red-green colorblind users can tell them apart.
-- Visible `:focus-visible` outlines on all interactive elements; full keyboard operability.
+- Visible `:focus-visible` outlines on all interactive elements; full keyboard operability; mobile tap targets at least 44px including the hero "Log a symptom" jump button and the urgent acknowledgment button.
 - Light and dark themes with WCAG AA contrast pairs; Large-Text Caregiver Mode raises the base font to 20px.
 - `prefers-reduced-motion: reduce` disables transitions and smooth scrolling; the Show me tour respects it.
 - Charts carry `role="img"` with descriptive `aria-label` and `<title>`.
 
 ## Privacy
 
-All data stays on the device. The only persistence is `localStorage` (caregiver log, theme, and large-text preference). There are no accounts, no servers, no analytics, and no network requests after the initial page load (the service worker caches the app shell for offline use).
+All data stays on the device. The only persistence is `localStorage` (caregiver log, theme, large-text preference, and the urgent-care-team acknowledgment). There are no accounts, no servers, no analytics, and no network requests after the initial page load (the service worker caches the app shell for offline use).
 
 ## AI disclosure
 

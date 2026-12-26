@@ -5,6 +5,7 @@ import {
   computeThermalRisk,
   build24HourCurve,
   windChillF,
+  regimenLabel,
   BOUNDARY_SHORT,
   RISK_BANDS
 } from './engine/thermal-risk.js';
@@ -13,23 +14,33 @@ import {
   buildAncTimeline,
   respiratoryExposureIndex,
   evaluateRedFlags,
+  deriveUrgentState,
+  cycleLengthValue,
   ANC_NOTICE,
   ANC_BASELINE,
   TRIAGE_BANNER,
+  UNREAD_NOTES_NOTICE,
   FEVER_THRESHOLD_F
 } from './engine/neutropenia.js';
+import { parseTemperature } from './engine/temperature.js';
 import {
   runDemo,
   predictProbability,
   computeFeatures,
-  MODEL_NOTICE
+  scenarioRiskText,
+  MODEL_NOTICE,
+  ML_IGNORED_NOTICE,
+  PIPELINE_NOTICE,
+  TRAINING_LIMITS_NOTICE
 } from './engine/ml-triage.js';
 import { PRESETS, getPreset, DEFAULT_PRESET_ID } from './engine/presets.js';
 import {
   buildCsv,
   buildJsonReport,
   buildHandoffHtml,
-  escapeHtml
+  entryHasUnreadNote,
+  escapeHtml,
+  DEMO_DATA_STAMP
 } from './engine/export.js';
 import { buildLineChart, buildRiskGauge, buildCycleRibbon } from './charts.js';
 import {
@@ -39,14 +50,18 @@ import {
   loadPreference,
   savePreference,
   THEME_KEY,
-  LARGE_TEXT_KEY
+  LARGE_TEXT_KEY,
+  URGENT_ACK_KEY
 } from './storage.js';
 
 const state = {
   presetId: DEFAULT_PRESET_ID,
+  customMode: false,
   inputs: null,
   thermalRisk: null,
   neutropenia: null,
+  urgentState: null,
+  urgentAckAt: null,
   mlDemo: null,
   log: [],
   demoStep: -1,
@@ -62,27 +77,27 @@ const DEMO_STEPS = [
   {
     target: '#preset-section',
     title: 'Pick a curated winter persona',
-    body: 'Four realistic scenarios cover oxaliplatin cold sensitivity, an R-CHOP nadir day, cumulative taxane neuropathy, and a low-risk recovery day. Selecting one fills every input instantly.'
+    body: 'Four realistic scenarios cover oxaliplatin cold sensitivity, an R-CHOP nadir day, cumulative taxane neuropathy, and a low-risk recovery day. Selecting one fills every input instantly. Untouched persona exports are stamped DEMO DATA, NOT A PATIENT.'
   },
   {
     target: '#inputs-section',
     title: 'Tune conditions and cycle',
-    body: 'Adjust temperature, wind, cycle day, cycle count, contact exposures, crowd, ventilation, mask tier, humidity, and current symptoms. Every result recomputes on-device as you type.'
+    body: 'Adjust temperature, wind, cycle day, current cycle number, regimen, contact exposures, crowd, ventilation, mask tier, humidity, and current symptoms. Every result recomputes on-device as you type. Any manual edit switches the persona label to Custom.'
   },
   {
     target: '#thermal-section',
     title: 'Read the Thermal Trigger Risk Index',
-    body: 'A transparent 0 to 100 index with a severity band, a full component breakdown (wind chill, post-infusion sensitivity, contact shock, airway exposure), tailored protection actions, and a 24-hour risk curve.'
+    body: 'A transparent 0 to 100 index with a severity band, a full component breakdown (wind chill, post-infusion sensitivity, contact shock, airway exposure), tailored protection actions, and a 24-hour illustrative daily pattern, not a forecast.'
   },
   {
     target: '#neutropenia-section',
     title: 'Watch the ANC nadir and red flags',
-    body: 'An illustrative textbook ANC trajectory (never a lab measurement) pairs with a winter respiratory exposure index. Entering a temperature of 100.4 F or any red flag raises the urgent triage banner.'
+    body: 'An illustrative textbook ANC trajectory (never a lab measurement) pairs with a winter respiratory exposure index. A temperature of 100.4 F or 38.0 C, or any red flag such as bleeding or chest pain, raises the urgent triage banner with tiered 911 and oncology-line guidance.'
   },
   {
     target: '#ml-section',
     title: 'Inspect the on-device ML demo and exports',
-    body: 'A genuine logistic regression trains in your browser on a seeded synthetic cohort and reports held-out ROC-AUC, Brier score, precision, recall, and F1 against a majority baseline. Scroll down for the caregiver log and the print, CSV, and JSON exports.'
+    body: 'A genuine logistic regression trains in your browser on a seeded synthetic cohort and reports held-out ROC-AUC, Brier score, precision, recall, and F1 against majority, temperature-only, and generator-ceiling baselines. Red flags always hide the numeric score. Scroll down for the caregiver log and the print, CSV, and JSON exports.'
   }
 ];
 
@@ -154,6 +169,7 @@ function initLargeText() {
 // ---------- Input reading ----------
 
 function readInputs() {
+  const oral = parseTemperature(fieldValue('#input-oral-temp'), fieldValue('#input-oral-temp-unit'));
   return {
     thermal: {
       tempF: num('#input-temp', 40),
@@ -161,6 +177,7 @@ function readInputs() {
       cycleDay: num('#input-cycle-day', 1),
       cycleCount: num('#input-cycle-count', 1),
       exposureMinutes: num('#input-exposure', 30),
+      regimen: fieldValue('#input-regimen') || 'other',
       contacts: {
         icedDrink: checked('#contact-iced'),
         refrigeratedItem: checked('#contact-refrigerated'),
@@ -169,7 +186,7 @@ function readInputs() {
       }
     },
     neutropenia: {
-      cycleLength: num('#input-cycle-length', 21) === 14 ? 14 : 21,
+      cycleLength: cycleLengthValue(num('#input-cycle-length', 21)),
       cycleCount: num('#input-cycle-count', 1),
       crowdDensity: num('#input-crowd', 40) / 100,
       ventilation: num('#input-ventilation', 50) / 100,
@@ -177,16 +194,68 @@ function readInputs() {
       humidityPct: num('#input-humidity', 40)
     },
     symptoms: {
-      tempF: num('#input-oral-temp', 98.6),
+      tempF: oral.status === 'valid' ? oral.tempF : null,
+      tempC: oral.status === 'valid' ? oral.tempC : null,
+      tempInvalid: oral.status === 'invalid',
+      tempStatus: oral.status,
+      tempHint: oral.hint,
       shakingChills: checked('#flag-chills'),
       shortnessOfBreath: checked('#flag-breath'),
       confusion: checked('#flag-confusion'),
-      persistentVomiting: checked('#flag-vomiting')
+      persistentVomiting: checked('#flag-vomiting'),
+      chestPain: checked('#flag-chestpain'),
+      bleeding: checked('#flag-bleeding')
     }
   };
 }
 
-// ---------- Presets ----------
+// ---------- Persona (preset vs custom) ----------
+
+function activePreset() {
+  return state.customMode ? null : getPreset(state.presetId);
+}
+
+function personaName() {
+  const preset = activePreset();
+  return preset ? preset.name : 'Custom';
+}
+
+function personaRegimen() {
+  const preset = activePreset();
+  if (preset) {
+    return preset.regimen;
+  }
+  return regimenLabel(fieldValue('#input-regimen') || 'other');
+}
+
+function isDemoData() {
+  return Boolean(activePreset());
+}
+
+function updatePersonaUi() {
+  for (const p of PRESETS) {
+    const btn = $('#preset-' + p.id);
+    if (btn) {
+      btn.setAttribute('aria-pressed', !state.customMode && p.id === state.presetId ? 'true' : 'false');
+    }
+  }
+  const summary = $('#preset-summary');
+  if (summary) {
+    const preset = activePreset();
+    summary.textContent = preset
+      ? preset.name + '. ' + preset.summary
+      : 'Custom details. Any manual edit switches the persona label to Custom, and exports are stamped as your own entries rather than demo data.';
+  }
+}
+
+// Any manual edit of the planner form switches the persona label to Custom.
+function markCustom() {
+  if (state.customMode) {
+    return;
+  }
+  state.customMode = true;
+  updatePersonaUi();
+}
 
 function renderPresetButtons() {
   const container = $('#preset-buttons');
@@ -226,12 +295,14 @@ function applyPreset(id) {
     return;
   }
   state.presetId = id;
+  state.customMode = false;
   const t = preset.thermal;
   setFormValue('#input-temp', t.tempF);
   setFormValue('#input-wind', t.windMph);
   setFormValue('#input-cycle-day', t.cycleDay);
   setFormValue('#input-cycle-count', t.cycleCount);
   setFormValue('#input-exposure', t.exposureMinutes);
+  setFormValue('#input-regimen', t.regimen || preset.regimenId || 'other');
   setFormChecked('#contact-iced', t.contacts.icedDrink);
   setFormChecked('#contact-refrigerated', t.contacts.refrigeratedItem);
   setFormChecked('#contact-baremetal', t.contacts.bareMetal);
@@ -244,24 +315,58 @@ function applyPreset(id) {
   setFormValue('#input-humidity', n.humidityPct);
   const s = preset.symptoms;
   setFormValue('#input-oral-temp', s.tempF);
+  setFormValue('#input-oral-temp-unit', 'F');
   setFormChecked('#flag-chills', s.shakingChills);
   setFormChecked('#flag-breath', s.shortnessOfBreath);
   setFormChecked('#flag-confusion', s.confusion);
   setFormChecked('#flag-vomiting', s.persistentVomiting);
+  setFormChecked('#flag-chestpain', s.chestPain);
+  setFormChecked('#flag-bleeding', s.bleeding);
 
-  for (const p of PRESETS) {
-    const btn = $('#preset-' + p.id);
-    if (btn) {
-      btn.setAttribute('aria-pressed', p.id === id ? 'true' : 'false');
-    }
-  }
-  const summary = $('#preset-summary');
-  if (summary) {
-    summary.textContent = preset.name + '. ' + preset.summary;
-  }
+  updatePersonaUi();
   state.freshPreset = true;
   renderAll();
   state.freshPreset = false;
+}
+
+// "Start with my own details": clear every planner field to blank or
+// neutral defaults and switch to Custom mode.
+function startCustom() {
+  state.customMode = true;
+  state.presetId = null;
+  for (const selector of [
+    '#input-temp',
+    '#input-wind',
+    '#input-cycle-day',
+    '#input-cycle-count',
+    '#input-exposure',
+    '#input-oral-temp',
+    '#input-humidity'
+  ]) {
+    setFormValue(selector, '');
+  }
+  setFormValue('#input-crowd', 40);
+  setFormValue('#input-ventilation', 50);
+  setFormValue('#input-mask', 'none');
+  setFormValue('#input-cycle-length', '21');
+  setFormValue('#input-regimen', 'other');
+  setFormValue('#input-oral-temp-unit', 'F');
+  for (const selector of [
+    '#contact-iced',
+    '#contact-refrigerated',
+    '#contact-baremetal',
+    '#contact-coldair',
+    '#flag-chills',
+    '#flag-breath',
+    '#flag-confusion',
+    '#flag-vomiting',
+    '#flag-chestpain',
+    '#flag-bleeding'
+  ]) {
+    setFormChecked(selector, false);
+  }
+  updatePersonaUi();
+  renderAll();
 }
 
 // ---------- Rendering ----------
@@ -323,6 +428,7 @@ function renderThermal(inputs) {
     '<span class="risk-band ' + bandClass(risk.band) + '">' + escapeHtml(risk.band) + ' risk</span>' +
     '</div>' +
     bandScale(risk.score, risk.band) +
+    (risk.floor.applied ? '<p class="risk-meta">' + escapeHtml(risk.floor.reason) + '</p>' : '') +
     '<table class="component-table"><tr><th>Component</th><th>Points</th></tr>' + rows + '</table>' +
     '</div><div>' +
     '<h3>Tailored winter protection actions</h3>' +
@@ -332,11 +438,17 @@ function renderThermal(inputs) {
     factItem('Air temperature', risk.input.tempF + ' F (' + risk.tempC + ' C)') +
     factItem('Wind', risk.input.windMph + ' mph (' + risk.windKmh + ' km/h)') +
     factItem('Wind chill', risk.windChillF + ' F (' + risk.windChillC + ' C)') +
+    factItem('Regimen', regimenLabel(risk.input.regimen)) +
     factItem('Treatment cycle', 'Day ' + risk.input.cycleDay + ' of cycle ' + risk.input.cycleCount) +
     factItem(
       'Cold sensitivity',
       Math.round(risk.sensitivity.value * 100) + ' percent (acute ' + Math.round(risk.sensitivity.acute * 100) +
         ', baseline ' + Math.round(risk.sensitivity.baseline * 100) + ')'
+    ) +
+    factItem(
+      'Outdoor exposure',
+      risk.input.exposureMinutes +
+        ' minutes. Exposure minutes drive the pre-warm-car and exposure-limiting guidance and the daily pattern chart; the 0 to 100 index itself rates conditions, not duration.'
     ) +
     '</dl>';
 }
@@ -349,7 +461,7 @@ function renderNeutropenia(inputs) {
     notice: ANC_NOTICE,
     exposureIndex: exposure,
     redFlags,
-    timeline: buildAncTimeline(n.cycleLength, { cycleCount: n.cycleCount })
+    timeline: buildAncTimeline(n.cycleLength, { cycleCount: n.cycleCount, regimen: inputs.thermal.regimen })
   };
 
   const notice = $('#anc-notice');
@@ -362,7 +474,7 @@ function renderNeutropenia(inputs) {
     if (redFlags.urgent) {
       banner.hidden = false;
       banner.innerHTML =
-        escapeHtml(TRIAGE_BANNER) +
+        escapeHtml(redFlags.banner || TRIAGE_BANNER) +
         '<span class="redflag-reasons">Reasons: ' +
         escapeHtml(redFlags.reasonLabels.join('; ')) +
         '. ' +
@@ -377,6 +489,8 @@ function renderNeutropenia(inputs) {
   const container = $('#exposure-result');
   if (container) {
     const comp = exposure.components;
+    // The guidance line is always the honest status: reassurance appears only
+    // when a valid temperature was entered and nothing is urgent.
     container.innerHTML =
       '<p class="exposure-line"><span class="exposure-score">' + escapeHtml(exposure.index) +
       '</span> out of 100 on the winter respiratory exposure index</p>' +
@@ -387,8 +501,24 @@ function renderNeutropenia(inputs) {
       factItem('Mask, ' + exposure.maskLabel + ' tier', comp.mask + ' points') +
       factItem('Dry air, ' + exposure.humidityPct + ' percent humidity', comp.dryness + ' points') +
       '</dl>' +
-      (redFlags.urgent ? '' : '<p class="risk-meta">No urgent red flags from the entered values.</p>');
+      '<p class="risk-meta">' + escapeHtml(redFlags.guidance) + '</p>';
   }
+}
+
+function renderTempHint(inputs) {
+  const el = $('#temp-hint');
+  if (!el) {
+    return;
+  }
+  const s = inputs.symptoms;
+  let text = '';
+  if (s.tempStatus === 'invalid') {
+    text = s.tempHint || 'Temperature outside the valid range for the selected unit. Fever not assessed.';
+  } else if (s.tempStatus === 'empty') {
+    text = 'Temperature not entered, fever not assessed.';
+  }
+  el.textContent = text;
+  el.hidden = text === '';
 }
 
 function renderMlMetrics() {
@@ -402,6 +532,7 @@ function renderMlMetrics() {
   }
   const m = state.mlDemo.metrics;
   const b = state.mlDemo.baseline;
+  const baselines = state.mlDemo.baselines;
   const cal = state.mlDemo.calibration;
   const conf = state.mlDemo.confidence;
   const rows = [
@@ -417,6 +548,19 @@ function renderMlMetrics() {
         '<tr><td>' + escapeHtml(r[0]) + '</td><td>' + escapeHtml(r[1]) + '</td><td>' + escapeHtml(r[2]) + '</td></tr>'
     )
     .join('');
+  const baselineRows = baselines
+    ? [
+        ['Full logistic model (6 features)', m.auc, m.brier],
+        ['Temperature only (1 feature)', baselines.temperatureOnly.auc, baselines.temperatureOnly.brier],
+        ['True generator ceiling', baselines.generatorCeiling.auc, baselines.generatorCeiling.brier],
+        ['Majority baseline', b.auc, b.brier]
+      ]
+        .map(
+          (r) =>
+            '<tr><td>' + escapeHtml(r[0]) + '</td><td>' + escapeHtml(r[1]) + '</td><td>' + escapeHtml(r[2]) + '</td></tr>'
+        )
+        .join('')
+    : '';
   const binRows = cal.bins
     .map(
       (bin) =>
@@ -444,6 +588,14 @@ function renderMlMetrics() {
     '<table class="metrics-table"><tr><th>Metric</th><th>This model</th><th>Majority baseline</th></tr>' +
     rows +
     '</table>' +
+    (baselines
+      ? '<h3>Honest comparison baselines (held-out ROC-AUC and Brier)</h3>' +
+        '<table class="metrics-table"><tr><th>Model</th><th>ROC-AUC</th><th>Brier</th></tr>' +
+        baselineRows +
+        '</table>' +
+        '<p class="risk-meta">' + escapeHtml(PIPELINE_NOTICE) + '</p>' +
+        '<p class="risk-meta">' + escapeHtml(TRAINING_LIMITS_NOTICE) + '</p>'
+      : '') +
     '<p class="risk-meta">95% bootstrap confidence intervals (' +
     escapeHtml(conf.auc.iterations) +
     ' seeded resamples): ROC-AUC ' +
@@ -474,6 +626,17 @@ function renderMlScenario(inputs) {
   if (!el || !state.mlDemo) {
     return;
   }
+  const redFlags = state.neutropenia ? state.neutropenia.redFlags : null;
+  const urgent = Boolean(redFlags && redFlags.urgent);
+  const tempAssessed = Boolean(redFlags && redFlags.tempAssessed);
+  if (urgent || !tempAssessed) {
+    const info = scenarioRiskText({ probability: NaN, urgent, tempAssessed });
+    el.innerHTML =
+      '<strong>' + escapeHtml(info.text) + '</strong> ' +
+      escapeHtml(ML_IGNORED_NOTICE) + ' ' +
+      escapeHtml(BOUNDARY_SHORT);
+    return;
+  }
   const t = inputs.thermal;
   const n = inputs.neutropenia;
   const wcF = windChillF(t.tempF, t.windMph);
@@ -487,11 +650,13 @@ function renderMlScenario(inputs) {
     anc
   });
   const p = predictProbability(state.mlDemo.model, features);
+  const info = scenarioRiskText({ probability: p, urgent: false, tempAssessed: true });
   el.innerHTML =
     'Current inputs score <strong>' +
-    escapeHtml(Math.round(p * 100)) +
-    ' percent</strong> symptom-escalation risk under the synthetic demonstration model. ' +
-    'Illustrative ANC used for this estimate: ' +
+    escapeHtml(info.text) +
+    '</strong> symptom-escalation risk under the synthetic demonstration model. ' +
+    escapeHtml(ML_IGNORED_NOTICE) +
+    ' Illustrative ANC used for this estimate: ' +
     escapeHtml(anc) +
     ' cells/uL. ' +
     escapeHtml(BOUNDARY_SHORT);
@@ -525,7 +690,7 @@ function renderCharts(inputs) {
     chart24.innerHTML = buildLineChart({
       ...chartSize(chart24, 34),
       stacked: true,
-      title: '24-hour wind chill and thermal risk curve',
+      title: '24-hour wind chill and thermal risk curve (illustrative daily pattern, not a forecast)',
       xLabel: 'Hour of day',
       yLabel: 'Thermal risk index (0 to 100)',
       y2Label: 'Wind chill (F)',
@@ -553,10 +718,14 @@ function renderCharts(inputs) {
 
   // Chart (b): cycle ANC nadir and cold-sensitivity dual timeline.
   const n = inputs.neutropenia;
-  const timeline = buildAncTimeline(n.cycleLength, { cycleCount: n.cycleCount });
+  const timeline = buildAncTimeline(n.cycleLength, { cycleCount: n.cycleCount, regimen: inputs.thermal.regimen });
   const today = inputs.thermal.cycleDay;
   const chartAnc = $('#chart-anc');
   if (chartAnc) {
+    const nadirBand =
+      n.cycleLength <= 7
+        ? { from: 4, to: 7, label: 'Expected nadir window', fill: 'var(--tint-window)' }
+        : { from: 7, to: 14, label: 'Expected nadir window', fill: 'var(--tint-window)' };
     chartAnc.innerHTML = buildLineChart({
       ...chartSize(chartAnc, 34),
       stacked: true,
@@ -570,7 +739,7 @@ function renderCharts(inputs) {
       yTicks: [0, 1000, 2000, 3000],
       y2Ticks: [0, 0.5, 1],
       xTicks: timeline.filter((d) => d.day % Math.ceil(n.cycleLength / 7) === 0 || d.day === 1).map((d) => d.day),
-      xBands: [{ from: 7, to: 14, label: 'Expected nadir window', fill: 'var(--tint-window)' }],
+      xBands: [nadirBand],
       marker: timeline.some((d) => d.day === today) ? { x: today } : null,
       series: [
         {
@@ -604,9 +773,15 @@ function renderLogChart() {
     return;
   }
   const temps = state.log.map((e) => Number(e.tempF)).filter((v) => Number.isFinite(v));
+  if (temps.length === 0) {
+    container.innerHTML = '<p class="log-empty">No temperature readings yet. Entries without a temperature are not charted.</p>';
+    return;
+  }
   const min = Math.min.apply(null, temps.concat([FEVER_THRESHOLD_F])) - 0.5;
   const max = Math.max.apply(null, temps.concat([FEVER_THRESHOLD_F])) + 0.5;
-  const points = state.log.map((e, i) => ({ x: i + 1, y: Number(e.tempF) }));
+  const points = state.log
+    .map((e, i) => ({ x: i + 1, y: Number(e.tempF) }))
+    .filter((p) => Number.isFinite(p.y));
   const threshold = state.log.map((e, i) => ({ x: i + 1, y: FEVER_THRESHOLD_F }));
   container.innerHTML = buildLineChart({
     ...chartSize(container, 22),
@@ -643,11 +818,15 @@ function renderLog() {
     list.innerHTML = state.log
       .map((entry) => {
         const when = escapeHtml(displayTime(entry.timestamp));
+        const tempText =
+          entry.tempF === null || entry.tempF === undefined ? 'Temp not entered' : escapeHtml(entry.tempF) + ' F';
+        const unread = entryHasUnreadNote(entry);
         return (
-          '<li><span class="log-time">' + when + '</span><strong>' + escapeHtml(entry.tempF) + ' F</strong><span>' +
+          '<li><span class="log-time">' + when + '</span><strong>' + tempText + '</strong><span>' +
           escapeHtml(entry.symptom === 'None' ? 'No symptom' : entry.symptom) + '</span>' +
           (entry.note ? '<span class="log-note">' + escapeHtml(entry.note) + '</span>' : '') +
-          (entry.triage ? '<span class="log-urgent">URGENT: call oncology triage line</span>' : '') +
+          (unread ? '<span class="log-note">not assessed: this app does not read notes</span>' : '') +
+          (entry.triage ? '<span class="log-urgent">URGENT: ' + escapeHtml(entry.banner || TRIAGE_BANNER) + '</span>' : '') +
           '</li>'
         );
       })
@@ -661,27 +840,34 @@ function renderImpactHero(inputs) {
   if (!container) {
     return;
   }
-  const preset = getPreset(state.presetId);
   const risk = state.thermalRisk;
   const neutro = state.neutropenia;
-  if (!preset || !risk || !neutro) {
+  const urgentState = state.urgentState;
+  if (!risk || !neutro || !urgentState) {
     return;
   }
   const flags = neutro.redFlags;
+  const urgent = urgentState.urgent;
   const topAction = risk.actions.length > 0 ? risk.actions[0] : '';
+  const demoData = isDemoData();
 
-  // The heading states the finding itself. An urgent red flag always outranks
-  // the cold-comfort score, so the triage call leads whenever one is present.
+  // The heading states the finding itself. An urgent red flag (current or
+  // logged within 24 hours) always outranks the cold-comfort score.
+  const displayBanner = flags.urgent
+    ? flags.banner || TRIAGE_BANNER
+    : urgentState.latestEntry && urgentState.latestEntry.banner
+      ? urgentState.latestEntry.banner
+      : TRIAGE_BANNER;
   const heading = $('#impact-heading');
   if (heading) {
-    heading.innerHTML = flags.urgent
-      ? escapeHtml(TRIAGE_BANNER)
+    heading.innerHTML = urgent
+      ? escapeHtml(displayBanner)
       : '<span class="ink-' + risk.band.toLowerCase() + '">' + escapeHtml(risk.band) +
         ' risk</span> of cold-triggered nerve pain right now';
   }
   const hero = $('#impact-hero');
   if (hero) {
-    hero.classList.toggle('is-urgent', flags.urgent);
+    hero.classList.toggle('is-urgent', urgent);
     hero.classList.toggle('is-fresh', state.freshPreset);
   }
 
@@ -698,14 +884,32 @@ function renderImpactHero(inputs) {
     ', when infection precautions matter most.';
   const cycleNote = 'Textbook pattern, not a lab result.';
 
-  const symptomText = flags.urgent
-    ? flags.reasonLabels.join('; ')
-    : 'No urgent red flags from the entered symptoms.';
+  // "Do this now" follows the highest-severity active state.
+  let actionText = topAction;
+  let secondaryText = '';
+  if (flags.urgent) {
+    actionText = flags.guidance;
+    secondaryText = topAction;
+  } else if (urgentState.logUrgent && urgentState.latestEntry) {
+    const latest = urgentState.latestEntry;
+    const tempText =
+      latest.tempF === null || latest.tempF === undefined ? 'temperature not entered' : latest.tempF + ' F';
+    actionText =
+      'Logged emergency within the last 24 hours: ' + tempText + ', ' + (latest.symptom || 'symptom not recorded') +
+      ' at ' + displayTime(latest.timestamp) + '. If you have not spoken to the care team yet, call now.';
+    secondaryText = topAction;
+  }
+
+  const symptomText = urgent ? actionText : flags.guidance;
   const oral = flags.tempF === null ? 'Not entered' : flags.tempF + ' F';
 
+  const profileLine = demoData
+    ? 'Active profile: <strong>' + escapeHtml(personaName()) + '</strong>, ' + escapeHtml(personaRegimen()) +
+      ' <span class="demo-stamp">' + escapeHtml(DEMO_DATA_STAMP) + '</span>'
+    : 'Active profile: <strong>Custom</strong> details (your own entries, not a saved persona)';
+
   container.innerHTML =
-    '<p class="impact-profile">Active profile: <strong>' + escapeHtml(preset.name) + '</strong>, ' +
-    escapeHtml(preset.regimen) + '</p>' +
+    '<p class="impact-profile">' + profileLine + '</p>' +
     '<div class="impact-layout">' +
     '<div class="impact-gauge">' +
     buildRiskGauge({ score: risk.score, band: risk.band, bands: RISK_BANDS, title: 'Thermal Trigger Risk Index' }) +
@@ -713,8 +917,11 @@ function renderImpactHero(inputs) {
     '</div>' +
     '<div class="impact-detail">' +
     '<div class="impact-action"><p><strong>Do this now:</strong> ' +
-    escapeHtml(flags.urgent ? flags.guidance : topAction) + '</p>' +
-    (flags.urgent ? '<p class="impact-secondary">' + escapeHtml(topAction) + '</p>' : '') +
+    escapeHtml(actionText) + '</p>' +
+    (secondaryText ? '<p class="impact-secondary">' + escapeHtml(secondaryText) + '</p>' : '') +
+    (urgent
+      ? '<button type="button" id="urgent-ack" class="btn urgent-ack">I have spoken to the care team</button>'
+      : '') +
     '</div>' +
     '<dl class="impact-figures">' +
     '<div><dt>Wind chill</dt><dd><span class="figure">' + escapeHtml(risk.windChillF) + ' F</span>' +
@@ -722,11 +929,12 @@ function renderImpactHero(inputs) {
     '<div><dt>Winter infection exposure</dt><dd><span class="figure">' + escapeHtml(neutro.exposureIndex.index) +
     '<small> / 100</small></span><span class="meter" aria-hidden="true"><span style="width:' +
     escapeHtml(neutro.exposureIndex.index) + '%"></span></span></dd></div>' +
-    '<div class="' + (flags.urgent ? 'impact-urgent' : '') + '"><dt>Oral temperature</dt><dd><span class="figure">' +
+    '<div class="' + (urgent ? 'impact-urgent' : '') + '"><dt>Oral temperature</dt><dd><span class="figure">' +
     escapeHtml(oral) + '</span><span class="figure-note">' + escapeHtml(symptomText) + '</span></dd></div>' +
     '</dl>' +
     '</div>' +
     '</div>' +
+    '<p class="hero-actions"><a class="btn btn-primary" href="#log-section" id="log-jump">Log a symptom</a></p>' +
     '<div class="impact-cycle">' +
     '<div class="cycle-text"><h3>' + escapeHtml(cycleTitle) + '</h3><p>' + escapeHtml(cycleText) + '</p>' +
     '<p class="cycle-note">' + escapeHtml(cycleNote) + '</p></div>' +
@@ -746,10 +954,18 @@ function renderAll() {
   }
   renderThermal(inputs);
   renderNeutropenia(inputs);
+  // Derive the active urgent state from current inputs AND the caregiver log
+  // (24-hour persistence) on every render, including page load.
+  state.urgentState = deriveUrgentState({
+    currentUrgent: Boolean(state.neutropenia.redFlags.urgent),
+    logEntries: state.log,
+    acknowledgedAt: state.urgentAckAt
+  });
   renderImpactHero(inputs);
   renderMlScenario(inputs);
   renderCharts(inputs);
   renderRiskStatus();
+  renderTempHint(inputs);
 }
 
 // The single polite live region. It is rewritten only when the concise
@@ -760,10 +976,10 @@ function renderRiskStatus() {
   if (!statusEl) {
     return;
   }
-  const urgent = Boolean(state.neutropenia && state.neutropenia.redFlags && state.neutropenia.redFlags.urgent);
+  const urgent = Boolean(state.urgentState && state.urgentState.urgent);
   const band = state.thermalRisk ? state.thermalRisk.band : '';
   const newStatus = urgent
-    ? 'Urgent: call oncology triage line now'
+    ? 'Urgent: call your oncology care team now'
     : band
       ? 'Risk level: ' + band
       : '';
@@ -779,26 +995,62 @@ function symptomFlags(symptom) {
     shakingChills: symptom === 'Chills',
     shortnessOfBreath: symptom === 'Shortness of breath',
     persistentVomiting: symptom === 'Vomiting',
-    confusion: symptom === 'Confusion'
+    confusion: symptom === 'Confusion',
+    chestPain: symptom === 'Chest pain or pressure',
+    bleeding: symptom === 'Bleeding that will not stop, or black or bloody stool'
   };
+}
+
+// The app never reads free-text notes or the Other symptom, so the notice is
+// shown whenever either is present.
+function updateNotesNotice() {
+  const el = $('#log-notes-notice');
+  if (!el) {
+    return;
+  }
+  const unread = fieldValue('#log-symptom') === 'Other' || fieldValue('#log-note').trim() !== '';
+  el.hidden = !unread;
+  el.textContent = unread ? UNREAD_NOTES_NOTICE : '';
+}
+
+function updateLogTempHint() {
+  const el = $('#log-temp-hint');
+  if (!el) {
+    return;
+  }
+  const parsed = parseTemperature(fieldValue('#log-temp'), fieldValue('#log-temp-unit'));
+  let text = '';
+  if (parsed.status === 'invalid') {
+    text = parsed.hint || 'Temperature outside the valid range for the selected unit. Fever not assessed.';
+  } else if (parsed.status === 'empty') {
+    text = 'Temperature not entered, fever not assessed.';
+  }
+  el.textContent = text;
+  el.hidden = text === '';
 }
 
 function handleLogSubmit(event) {
   event.preventDefault();
-  const tempF = num('#log-temp', NaN);
-  if (!Number.isFinite(tempF)) {
+  const parsed = parseTemperature(fieldValue('#log-temp'), fieldValue('#log-temp-unit'));
+  if (parsed.status === 'invalid') {
+    updateLogTempHint();
     return;
   }
+  const tempF = parsed.status === 'valid' ? parsed.tempF : null;
+  const tempC = parsed.status === 'valid' ? parsed.tempC : null;
   const symptom = fieldValue('#log-symptom') || 'None';
   const note = fieldValue('#log-note');
   const flags = symptomFlags(symptom);
-  const evaluation = evaluateRedFlags({ tempF, ...flags });
+  const evaluation = evaluateRedFlags({ tempF, tempC, ...flags });
   const entry = {
     timestamp: new Date().toISOString(),
     tempF,
+    tempC,
     symptom,
     note,
-    triage: evaluation.urgent
+    triage: evaluation.urgent,
+    banner: evaluation.banner,
+    reasonLabels: evaluation.reasonLabels
   };
   state.log = addEntry(state.log, entry);
   const triage = $('#log-triage');
@@ -806,7 +1058,7 @@ function handleLogSubmit(event) {
     if (evaluation.urgent) {
       triage.hidden = false;
       triage.innerHTML =
-        escapeHtml(TRIAGE_BANNER) +
+        escapeHtml(evaluation.banner || TRIAGE_BANNER) +
         '<span class="redflag-reasons">Reasons: ' +
         escapeHtml(evaluation.reasonLabels.join('; ')) +
         '. ' +
@@ -821,16 +1073,25 @@ function handleLogSubmit(event) {
   if (noteInput) {
     noteInput.value = '';
   }
+  updateNotesNotice();
+  updateLogTempHint();
+  // Re-derive the urgent state so a new entry (urgent or normal) updates the
+  // hero immediately; a normal reading never hides a recent logged emergency.
+  renderAll();
   renderLog();
 }
 
 // ---------- Exports ----------
 
 function currentExportState() {
-  const preset = getPreset(state.presetId);
+  const preset = activePreset();
+  const demoData = isDemoData();
   return {
     generatedAt: new Date().toISOString(),
-    preset: preset ? { id: preset.id, name: preset.name, regimen: preset.regimen } : null,
+    demoData,
+    preset: preset
+      ? { id: preset.id, name: preset.name, regimen: preset.regimen, demoData }
+      : null,
     thermalRisk: state.thermalRisk,
     neutropenia: state.neutropenia
       ? {
@@ -845,7 +1106,12 @@ function currentExportState() {
           trainSize: state.mlDemo.trainSize,
           testSize: state.mlDemo.testSize,
           metrics: state.mlDemo.metrics,
-          baseline: state.mlDemo.baseline
+          baseline: state.mlDemo.baseline,
+          baselines: state.mlDemo.baselines,
+          calibration: state.mlDemo.calibration,
+          confidence: state.mlDemo.confidence,
+          pipelineNotice: state.mlDemo.pipelineNotice,
+          trainingLimitsNotice: state.mlDemo.trainingLimitsNotice
         }
       : null,
     logEntries: state.log
@@ -883,7 +1149,7 @@ function handleExportPrint() {
 }
 
 function handleExportCsv() {
-  downloadText('oncowarmth-caregiver-log.csv', buildCsv(state.log), 'text/csv;charset=utf-8');
+  downloadText('oncowarmth-caregiver-log.csv', buildCsv(state.log, { demoData: isDemoData() }), 'text/csv;charset=utf-8');
 }
 
 function handleExportJson() {
@@ -992,8 +1258,19 @@ function registerServiceWorker() {
 function bindEvents() {
   const form = $('#inputs-form');
   if (form) {
-    form.addEventListener('input', renderAll);
-    form.addEventListener('change', renderAll);
+    // Any manual edit switches the persona label to Custom, then rerenders.
+    form.addEventListener('input', () => {
+      markCustom();
+      renderAll();
+    });
+    form.addEventListener('change', () => {
+      markCustom();
+      renderAll();
+    });
+  }
+  const customBtn = $('#custom-start');
+  if (customBtn) {
+    customBtn.addEventListener('click', startCustom);
   }
   const themeBtn = $('#theme-toggle');
   if (themeBtn) {
@@ -1023,6 +1300,28 @@ function bindEvents() {
   const logForm = $('#log-form');
   if (logForm) {
     logForm.addEventListener('submit', handleLogSubmit);
+    logForm.addEventListener('input', () => {
+      updateNotesNotice();
+      updateLogTempHint();
+    });
+    logForm.addEventListener('change', () => {
+      updateNotesNotice();
+      updateLogTempHint();
+    });
+  }
+  // The urgent acknowledgment button lives inside the re-rendered hero, so it
+  // is bound by delegation on the stable container.
+  const summary = $('#impact-summary');
+  if (summary) {
+    summary.addEventListener('click', (event) => {
+      const target = event.target && event.target.closest ? event.target.closest('#urgent-ack') : null;
+      if (!target) {
+        return;
+      }
+      state.urgentAckAt = new Date().toISOString();
+      savePreference(URGENT_ACK_KEY, state.urgentAckAt);
+      renderAll();
+    });
   }
   const clearBtn = $('#log-clear');
   if (clearBtn) {
@@ -1033,6 +1332,7 @@ function bindEvents() {
         triage.hidden = true;
         triage.innerHTML = '';
       }
+      renderAll();
       renderLog();
     });
   }
@@ -1078,8 +1378,11 @@ function init() {
   state.mlDemo = runDemo();
   renderMlMetrics();
   state.log = loadLog();
+  state.urgentAckAt = loadPreference(URGENT_ACK_KEY);
   applyPreset(DEFAULT_PRESET_ID);
   renderLog();
+  updateNotesNotice();
+  updateLogTempHint();
   registerServiceWorker();
 }
 

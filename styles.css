@@ -761,6 +761,74 @@ input[type='range'] {
   accent-color: var(--plum);
 }
 
+/* Temperature field with its F/C unit selector. Both controls keep the
+   44px minimum target size on phones. */
+.temp-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+.temp-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.temp-row select {
+  flex: 0 0 4.25rem;
+  width: auto;
+}
+
+/* Inline safety hint under a temperature field (invalid range, Celsius
+   suggestion, or not-entered notice). Never a live region. */
+.field-hint {
+  margin: 0.4rem 0 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text-high);
+}
+
+/* Demo-data stamp shown on untouched persona profiles and exports. */
+.demo-stamp {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--alert);
+  border-radius: 999px;
+  color: var(--text-high);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.preset-actions {
+  margin: 0.9rem 0 0;
+}
+
+/* Hero jump button and urgent acknowledgment keep 44px targets. */
+.hero-actions {
+  margin: 1.1rem 0 0;
+}
+
+.hero-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.urgent-ack {
+  margin-top: 0.8rem;
+  border-color: var(--on-alert);
+  background: transparent;
+  color: var(--on-alert);
+}
+
+.urgent-ack:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: var(--on-alert);
+}
+
 /* Results */
 
 .split {
