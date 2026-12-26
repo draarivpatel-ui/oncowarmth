@@ -91,12 +91,67 @@ test('package.json declares module type and zero dependencies', () => {
   assert.ok(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0);
 });
 
-test('service worker cache names use oncowarmth-v4 and prune older oncowarmth-* caches', () => {
+test('service worker cache names use oncowarmth-v5 and prune older oncowarmth-* caches', () => {
   const sw = readRoot('sw.js');
   assert.ok(sw.includes("const CACHE_SCOPE = 'oncowarmth-'"));
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v4-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v5-shell'"));
   assert.ok(sw.includes('key.startsWith(CACHE_SCOPE) && key !== CACHE_NAME'));
   assert.ok(sw.includes('caches.open(CACHE_NAME).then((cache) =>'));
+});
+
+test('service worker falls back to the app shell only for navigation requests', () => {
+  const sw = readRoot('sw.js');
+  assert.ok(sw.includes("event.request.mode === 'navigate'"));
+  assert.ok(sw.includes("cache.match('./index.html')"));
+  assert.ok(sw.includes('Response.error()'));
+});
+
+test('caregiver log dropdown offers Confusion as a red-flag symptom', () => {
+  const index = readRoot('index.html');
+  assert.ok(index.includes('<option value="Confusion">New confusion or unusual drowsiness</option>'));
+});
+
+test('app.js maps the Confusion log symptom to the confusion red flag', () => {
+  const app = readRoot('src/app.js');
+  assert.ok(app.includes("confusion: symptom === 'Confusion'"));
+  assert.ok(!app.includes('confusion: false'));
+});
+
+test('index.html keeps exactly one polite live region, the visually hidden risk status', () => {
+  const index = readRoot('index.html');
+  const polite = index.match(/aria-live="polite"/g) || [];
+  assert.equal(polite.length, 1);
+  assert.ok(index.includes('<p class="sr-only" aria-live="polite" id="risk-status"></p>'));
+  assert.ok(!index.includes('aria-live="assertive"'));
+});
+
+test('large result panels no longer carry aria-live attributes', () => {
+  const index = readRoot('index.html');
+  for (const id of ['impact-summary', 'thermal-result', 'exposure-result', 'ml-scenario-risk']) {
+    const tag = index.match(new RegExp('<[^>]*id="' + id + '"[^>]*>'));
+    assert.ok(tag, 'missing #' + id);
+    assert.ok(!tag[0].includes('aria-live'), '#' + id + ' must not be a live region');
+  }
+});
+
+test('role="alert" triage banners keep the implicit assertive live behavior without the redundant attribute', () => {
+  const index = readRoot('index.html');
+  const alerts = index.match(/<[^>]*role="alert"[^>]*>/g) || [];
+  assert.equal(alerts.length, 2);
+  for (const tag of alerts) {
+    assert.ok(!tag.includes('aria-live'), 'role="alert" must not repeat aria-live');
+  }
+});
+
+test('styles.css defines the sr-only utility class', () => {
+  const css = readRoot('styles.css');
+  assert.ok(css.includes('.sr-only'));
+});
+
+test('app.js updates the single risk-status live region', () => {
+  const app = readRoot('src/app.js');
+  assert.ok(app.includes("'#risk-status'"));
+  assert.ok(app.includes('statusEl.textContent !== newStatus'));
 });
 
 test('the educational boundary appears in the UI banner, README, and exports', () => {

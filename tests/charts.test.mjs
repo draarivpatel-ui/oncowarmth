@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scaleLinear, linePath, round2, buildLineChart } from '../src/charts.js';
+import { scaleLinear, linePath, round2, buildLineChart, buildCycleRibbon } from '../src/charts.js';
 
 // ---------- scaleLinear ----------
 
@@ -201,4 +201,101 @@ test('buildLineChart uses default dimensions when omitted', () => {
   const svg = buildLineChart({ xDomain: [0, 1], yDomain: [0, 1], series: [] });
   assert.ok(svg.includes('width="640"'));
   assert.ok(svg.includes('height="300"'));
+});
+
+// ---------- Colorblind-safe series differentiation ----------
+
+const STACKED_CONFIG = {
+  width: 400,
+  height: 300,
+  title: 'Stacked test chart',
+  xLabel: 'X axis',
+  yLabel: 'Left panel',
+  y2Label: 'Right panel',
+  stacked: true,
+  xDomain: [0, 10],
+  yDomain: [0, 100],
+  y2Domain: [0, 1],
+  series: [
+    {
+      name: 'Series A',
+      color: '#123456',
+      points: [
+        { x: 0, y: 0 },
+        { x: 10, y: 100 }
+      ]
+    },
+    {
+      name: 'Series B',
+      color: '#654321',
+      axis: 'right',
+      points: [
+        { x: 0, y: 0 },
+        { x: 10, y: 1 }
+      ]
+    }
+  ]
+};
+
+test('stacked chart draws a dashed series path with a dash pattern', () => {
+  const svg = buildLineChart({
+    ...STACKED_CONFIG,
+    series: [{ ...STACKED_CONFIG.series[0], dashed: true }, STACKED_CONFIG.series[1]]
+  });
+  assert.ok(svg.includes('stroke-dasharray="7 5"'));
+});
+
+test('stacked chart panel header mirrors a dashed series with a dashed swatch', () => {
+  const svg = buildLineChart({
+    ...STACKED_CONFIG,
+    series: [{ ...STACKED_CONFIG.series[0], dashed: true }, STACKED_CONFIG.series[1]]
+  });
+  assert.ok(svg.includes('stroke-dasharray="4 3"'));
+});
+
+test('stacked chart panel header keeps a solid swatch for a solid series', () => {
+  const svg = buildLineChart(STACKED_CONFIG);
+  assert.ok(!svg.includes('stroke-dasharray="4 3"'));
+  assert.ok(!svg.includes('stroke-dasharray="7 5"'));
+});
+
+// ---------- Cycle ribbon pattern differentiation ----------
+
+const RIBBON_CONFIG = {
+  timeline: [
+    { day: 1, anc: 3000, sensitivity: 0.2 },
+    { day: 2, anc: 1500, sensitivity: 0.9 },
+    { day: 3, anc: 500, sensitivity: 1.0 }
+  ],
+  today: 2,
+  baseline: 3000,
+  label: 'Day 2 of this 3-day cycle'
+};
+
+test('buildCycleRibbon marks cold sensitivity bars solid and ANC bars striped', () => {
+  const html = buildCycleRibbon(RIBBON_CONFIG);
+  assert.ok(html.includes('ribbon-bar-solid'));
+  assert.ok(html.includes('ribbon-bar-striped'));
+  assert.equal(html.match(/ribbon-bar-solid/g).length, 3);
+  assert.equal(html.match(/ribbon-bar-striped/g).length, 3);
+});
+
+test('buildCycleRibbon aria-label describes the solid and striped encoding', () => {
+  const html = buildCycleRibbon(RIBBON_CONFIG);
+  const m = html.match(/aria-label="([^"]*)"/);
+  assert.ok(m, 'missing aria-label');
+  assert.ok(m[1].includes('Day 2 of this 3-day cycle'));
+  assert.ok(m[1].includes('solid bars'));
+  assert.ok(m[1].includes('striped bars'));
+  assert.ok(html.includes('role="img"'));
+});
+
+test('buildCycleRibbon escapes HTML in the label', () => {
+  const html = buildCycleRibbon({ ...RIBBON_CONFIG, label: '<script>alert(1)</script>' });
+  assert.ok(!html.includes('<script>'));
+  assert.ok(html.includes('&lt;script&gt;'));
+});
+
+test('buildCycleRibbon is deterministic', () => {
+  assert.equal(buildCycleRibbon(RIBBON_CONFIG), buildCycleRibbon(RIBBON_CONFIG));
 });

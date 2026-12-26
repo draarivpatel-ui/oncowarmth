@@ -31,9 +31,10 @@
   </section>
 
   <main id="main">
+    <p class="sr-only" aria-live="polite" id="risk-status"></p>
     <section id="impact-hero" class="card impact-hero" aria-labelledby="impact-heading">
       <h2 id="impact-heading">What OncoWarmth catches right now</h2>
-      <div id="impact-summary" class="impact-summary" aria-live="polite"></div>
+      <div id="impact-summary" class="impact-summary"></div>
     </section>
 
     <section id="preset-section" class="card" aria-labelledby="preset-heading">
@@ -139,7 +140,7 @@
 
     <section id="thermal-section" class="card" aria-labelledby="thermal-heading">
       <h2 id="thermal-heading"><span class="step-number">3</span> Thermal Trigger Risk Index</h2>
-      <div id="thermal-result" class="result-panel" aria-live="polite"></div>
+      <div id="thermal-result" class="result-panel"></div>
       <h3>24-hour winter comfort and wind-chill risk curve</h3>
       <div id="chart-24h" class="chart-container"></div>
     </section>
@@ -147,8 +148,8 @@
     <section id="neutropenia-section" class="card" aria-labelledby="neutropenia-heading">
       <h2 id="neutropenia-heading"><span class="step-number">4</span> ANC nadir timeline and winter exposure</h2>
       <p class="notice" id="anc-notice"></p>
-      <div id="redflag-banner" class="redflag-banner" role="alert" aria-live="assertive" hidden></div>
-      <div id="exposure-result" class="result-panel" aria-live="polite"></div>
+      <div id="redflag-banner" class="redflag-banner" role="alert" hidden></div>
+      <div id="exposure-result" class="result-panel"></div>
       <h3>Cycle ANC nadir and cold-sensitivity dual timeline</h3>
       <div id="chart-anc" class="chart-container"></div>
     </section>
@@ -157,7 +158,7 @@
       <h2 id="ml-heading"><span class="step-number">5</span> On-device ML symptom-escalation demo</h2>
       <p class="notice" id="ml-notice"></p>
       <div id="ml-metrics" class="result-panel"></div>
-      <p id="ml-scenario-risk" class="scenario-risk" aria-live="polite"></p>
+      <p id="ml-scenario-risk" class="scenario-risk"></p>
     </section>
 
     <section id="log-section" class="card" aria-labelledby="log-heading">
@@ -174,6 +175,7 @@
             <option value="Pain on cold contact">Pain on cold contact</option>
             <option value="Shortness of breath">Shortness of breath</option>
             <option value="Vomiting">Vomiting</option>
+            <option value="Confusion">New confusion or unusual drowsiness</option>
             <option value="Other">Other</option>
           </select>
         </label>
@@ -182,7 +184,7 @@
         </label>
         <button type="submit" class="btn btn-primary">Add log entry</button>
       </form>
-      <div id="log-triage" class="redflag-banner" role="alert" aria-live="assertive" hidden></div>
+      <div id="log-triage" class="redflag-banner" role="alert" hidden></div>
       <ul id="log-list" class="log-list"></ul>
       <h3>Logged oral temperatures</h3>
       <div id="chart-log" class="chart-container"></div>

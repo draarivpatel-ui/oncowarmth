@@ -56,7 +56,7 @@ open index.html
 python3 -m http.server 8000
 # then visit http://localhost:8000
 
-# Run the test suite (891 deterministic tests)
+# Run the test suite (910 deterministic tests)
 npm test
 
 # Run the static hygiene checks
@@ -71,7 +71,7 @@ Requires Node.js >= 20 only for tests and checks. The app itself is plain HTML, 
 index.html              App shell and all UI copy
 styles.css              Themes, layout, print styles, accessibility rules
 manifest.webmanifest    PWA manifest
-sw.js                   Service worker (cache prefix oncowarmth-v4 only)
+sw.js                   Service worker (cache prefix oncowarmth-v5 only)
 .nojekyll               0-byte file for static hosts
 src/
   app.js                UI controller (DOM wiring, Show me tour, exports)
@@ -85,7 +85,7 @@ src/
     presets.js          Four curated personas
     export.js           CSV, canonical JSON, printable handoff builders
 scripts/check.mjs       Static hygiene checker
-tests/*.test.mjs        891 deterministic Node tests
+tests/*.test.mjs        910 deterministic Node tests
 ```
 
 Hard constraints honored throughout:
@@ -94,21 +94,23 @@ Hard constraints honored throughout:
 - Zero calls to the platform random generator anywhere; all synthetic data comes from seeded mulberry32 streams.
 - Zero em dashes or en dashes in documentation and UI copy.
 - Zero absolute home-directory paths and zero personal PII (age, school, state).
-- Service worker cache names use the `oncowarmth-v4` prefix only.
+- Service worker cache names use the `oncowarmth-v5` prefix only.
 
 ## How the engines work
 
-**Wind chill.** The NWS formula `35.74 + 0.6215T - 35.75V^0.16 + 0.4275T*V^0.16` (T in F, V in mph) applies for T <= 50 F and V >= 3 mph. Outside that domain the engine blends continuously back to the air temperature, so the curve never jumps, and the result is clamped so wind chill never exceeds air temperature.
+**Wind chill.** The National Weather Service (NWS) formula `35.74 + 0.6215T - 35.75V^0.16 + 0.4275T*V^0.16` (T in F, V in mph) applies for T <= 50 F and V >= 3 mph. Outside that domain the engine blends continuously back to the air temperature, so the curve never jumps, and the result is clamped so wind chill never exceeds air temperature.
 
-**Cold sensitivity.** Acute sensitivity follows a Gaussian peaking on cycle day 3 (plateau across days 1..5, near zero by day 14). Baseline sensitivity grows 0.15 per completed cycle, capped at 0.6. The combined value is normalized to 0..1.
+**Cold sensitivity.** Acute sensitivity follows a Gaussian peaking on cycle day 3 (plateau across days 1..5, near zero by day 14), modeling the established oxaliplatin acute cold-induced neuropathy window that peaks in days 1 to 5 post-infusion. Baseline sensitivity grows 0.15 per additional cycle beyond the first, capped at 0.6. The combined value is normalized to 0..1.
 
 **Risk index.** Four transparent components sum to 100 points: wind chill severity (40), post-infusion sensitivity (30), contact shock (20), and airway exposure (10). Bands: Low < 25, Moderate 25-49, Elevated 50-74, High >= 75.
 
-**ANC trajectory.** An illustrative Gaussian dip from a 3000 cells/uL baseline to a 500 cells/uL nadir on day 9 (14-day cycles) or day 10 (21-day cycles), recovering toward baseline. Always labeled illustrative.
+**ANC trajectory.** An illustrative Gaussian dip from a 3000 cells/uL baseline to a 500 cells/uL nadir on day 9 (14-day cycles) or day 10 (21-day cycles), recovering toward baseline. The values and curve shape are illustrative textbook choices, not cited lab reference ranges, and the timeline is always labeled illustrative.
 
 **Exposure index.** Weighted sum (0..100) of crowd density (35%), poor ventilation (25%), mask gap (25%), and dry air below 40% humidity (15%).
 
 **ML demo.** Six features (fever magnitude, nadir proximity, wind severity, crowd density, mask protection, low ANC) feed an L2-regularized logistic regression trained for 4000 fixed-step gradient descent iterations. Features are standardized using training-split statistics only. Labels come from a fixed ground-truth logistic process plus seeded Bernoulli sampling, so the entire run is reproducible. Held-out evaluation includes a deterministic 10-bin Expected Calibration Error with a full reliability table (bin range, count, mean predicted probability, observed positive rate) and seeded 1,000-iteration bootstrap 95% confidence intervals on ROC-AUC and Brier score. The synthetic benchmark uses logistic ground truth for educational demonstration; real clinical calibration requires hospital validation data.
+
+**Standards versus heuristics.** The wind chill formula (National Weather Service), the febrile neutropenia threshold of oral temperature >= 100.4 F / 38.0 C, and the oxaliplatin acute cold-induced neuropathy window peaking in days 1 to 5 post-infusion are established standards. The Gaussian curve shapes (sigma 2.5), the 0.15 baseline increment per additional cycle, the 0.35 / 0.30 / 0.35 contact factor weights, and the illustrative ANC values (3000 baseline, 500 nadir) are educational heuristic parameters chosen for demonstration. They are not published constants, are not fitted to patient data, and no literature citation is claimed for them.
 
 ## Verified results
 
@@ -144,12 +146,13 @@ The full 10-bin reliability table (bin range, count, mean predicted probability,
 
 ## Tests and static checks
 
-- `npm test` runs **891 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, sensitivity curve shape, risk index bounds and monotonicity in temperature, wind, and cycle count, ANC curve bounds and nadir placement, the 100.4 F / 38.0 C fever threshold, exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs through the full split+train pipeline), 10-bin ECE and reliability table correctness, seeded bootstrap 95% CI determinism and containment, all four presets, CSV/JSON/printable exports, chart math, storage behavior, PRNG reference sequences, and full-pipeline determinism.
+- `npm test` runs **910 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, sensitivity curve shape, risk index bounds and monotonicity in temperature, wind, and cycle count, ANC curve bounds and nadir placement, the 100.4 F / 38.0 C fever threshold, the caregiver log red-flag path (Confusion raises the urgent triage banner), exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs through the full split+train pipeline), 10-bin ECE and reliability table correctness, seeded bootstrap 95% CI determinism and containment, all four presets, CSV/JSON/printable exports, chart math, colorblind-safe chart and ribbon pattern encoding, single-live-region accessibility structure, storage behavior, PRNG reference sequences, and full-pipeline determinism.
 - `npm run check` runs **38 static checks** (`scripts/check.mjs`): syntax check on every JS/MJS file, zero external runtime URLs, zero platform random calls, zero absolute home paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, package.json contract, manifest validity, service worker cache prefix, boundary statement presence, and ES module named-import verification (43 named imports verified across 9 modules).
 
 ## Accessibility
 
-- Semantic landmarks, skip link, labeled form controls, `aria-live` result regions, and `role="alert"` triage banners.
+- Semantic landmarks, skip link, labeled form controls, a single visually hidden `aria-live="polite"` status region that announces only urgent-triage and risk-band changes (never on every keystroke), and `role="alert"` triage banners.
+- Cycle charts and the cycle ribbon differentiate the ANC and cold-sensitivity series by line and fill pattern (dashed versus solid, striped versus solid bars) as well as by color, so red-green colorblind users can tell them apart.
 - Visible `:focus-visible` outlines on all interactive elements; full keyboard operability.
 - Light and dark themes with WCAG AA contrast pairs; Large-Text Caregiver Mode raises the base font to 20px.
 - `prefers-reduced-motion: reduce` disables transitions and smooth scrolling; the Show me tour respects it.

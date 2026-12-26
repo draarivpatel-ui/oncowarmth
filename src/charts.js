@@ -211,9 +211,18 @@ export function buildLineChart(config) {
     }
 
     // Stacked panels are named in place, so no separate legend is needed.
+    // The in-place swatch mirrors the series stroke pattern (dashed series
+    // get a dashed swatch) so the encoding never relies on color alone.
     if (stacked && panel.label) {
-      const swatch = panelSeries.length > 0 ? escapeHtml(panelSeries[0].color) : PAINT.axis;
-      parts.push(rectEl(1, panel.top - font * 1.45, font * 1.2, font * 0.32, swatch, ' rx="2"'));
+      const first = panelSeries[0];
+      if (first && first.dashed) {
+        parts.push(
+          lineEl(1, panel.top - font * 1.29, 1 + font * 1.2, panel.top - font * 1.29, escapeHtml(first.color), ' stroke-width="3" stroke-dasharray="4 3"')
+        );
+      } else {
+        const swatch = first ? escapeHtml(first.color) : PAINT.axis;
+        parts.push(rectEl(1, panel.top - font * 1.45, font * 1.2, font * 0.32, swatch, ' rx="2"'));
+      }
       parts.push(textEl(font * 1.8, panel.top - font * 0.95, panel.label, font, { weight: 600 }));
     }
 
@@ -343,7 +352,8 @@ export function buildRiskGauge(config) {
 }
 
 // Mirrored day-by-day cycle ribbon (HTML string): cold sensitivity rises above
-// the day numbers, the illustrative ANC drop hangs below them.
+// the day numbers as solid bars, the illustrative ANC drop hangs below them as
+// striped bars, so the two series differ by pattern as well as by color.
 // config: { timeline: [{ day, anc, sensitivity }], today, baseline, label }
 export function buildCycleRibbon(config) {
   const timeline = config.timeline;
@@ -357,12 +367,15 @@ export function buildCycleRibbon(config) {
         (d.day === 1 || d.day === last || d.day % 7 === 0 ? ' is-key' : '');
       return (
         '<span class="' + classes + '" style="--i:' + i + '">' +
-        '<span class="ribbon-up"><span style="height:' + pct(d.sensitivity) + '%"></span></span>' +
+        '<span class="ribbon-up"><span class="ribbon-bar-solid" style="height:' + pct(d.sensitivity) + '%"></span></span>' +
         '<span class="ribbon-num">' + escapeHtml(d.day) + '</span>' +
-        '<span class="ribbon-down"><span style="height:' + pct((config.baseline - d.anc) / config.baseline) + '%"></span></span>' +
+        '<span class="ribbon-down"><span class="ribbon-bar-striped" style="height:' + pct((config.baseline - d.anc) / config.baseline) + '%"></span></span>' +
         '</span>'
       );
     })
     .join('');
-  return '<div class="ribbon" role="img" aria-label="' + escapeHtml(config.label) + '">' + days + '</div>';
+  const label =
+    config.label +
+    ' Cold sensitivity is drawn as solid bars above the day numbers; the ANC drop is drawn as striped bars below them.';
+  return '<div class="ribbon" role="img" aria-label="' + escapeHtml(label) + '">' + days + '</div>';
 }

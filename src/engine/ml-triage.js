@@ -356,14 +356,19 @@ export function runDemo(seed = ML_SEED) {
   const model = trainLogisticRegression(train);
   const testProbs = test.map((row) => predictProbability(model, row.features));
   const testLabels = test.map((row) => row.label);
+  // One classificationMetrics pass; every derived number stays identical.
+  const cm = classificationMetrics(testProbs, testLabels);
   const metrics = {
     auc: round4(rocAuc(testProbs, testLabels)),
     brier: round4(brierScore(testProbs, testLabels)),
-    ...classificationMetrics(testProbs, testLabels),
-    precision: round4(classificationMetrics(testProbs, testLabels).precision),
-    recall: round4(classificationMetrics(testProbs, testLabels).recall),
-    f1: round4(classificationMetrics(testProbs, testLabels).f1),
-    accuracy: round4(classificationMetrics(testProbs, testLabels).accuracy)
+    tp: cm.tp,
+    fp: cm.fp,
+    tn: cm.tn,
+    fn: cm.fn,
+    precision: round4(cm.precision),
+    recall: round4(cm.recall),
+    f1: round4(cm.f1),
+    accuracy: round4(cm.accuracy)
   };
   const baselineRaw = majorityBaseline(testLabels);
   const baseline = {

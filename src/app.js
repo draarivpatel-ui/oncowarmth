@@ -560,10 +560,10 @@ function renderCharts(inputs) {
     chartAnc.innerHTML = buildLineChart({
       ...chartSize(chartAnc, 34),
       stacked: true,
-      title: 'Illustrative ANC nadir and cold-sensitivity dual timeline',
+      title: 'Illustrative ANC nadir (dashed line) and cold sensitivity (solid line) dual timeline',
       xLabel: 'Cycle day',
-      yLabel: 'ANC (cells/uL, illustrative)',
-      y2Label: 'Cold sensitivity (0 to 1)',
+      yLabel: 'ANC (cells/uL, illustrative, dashed)',
+      y2Label: 'Cold sensitivity (0 to 1, solid)',
       xDomain: [1, n.cycleLength],
       yDomain: [0, 3200],
       y2Domain: [0, 1],
@@ -577,6 +577,7 @@ function renderCharts(inputs) {
           name: 'ANC (illustrative)',
           color: 'var(--series-blood)',
           area: true,
+          dashed: true,
           points: timeline.map((d) => ({ x: d.day, y: d.anc }))
         },
         {
@@ -730,9 +731,9 @@ function renderImpactHero(inputs) {
     '<div class="cycle-text"><h3>' + escapeHtml(cycleTitle) + '</h3><p>' + escapeHtml(cycleText) + '</p>' +
     '<p class="cycle-note">' + escapeHtml(cycleNote) + '</p></div>' +
     '<div class="cycle-plot">' +
-    '<p class="ribbon-key ribbon-key-cold">Cold sensitivity</p>' +
+    '<p class="ribbon-key ribbon-key-cold">Cold sensitivity (solid bars)</p>' +
     buildCycleRibbon({ timeline, today, baseline: ANC_BASELINE, label: cycleTitle + '. ' + cycleText + ' ' + cycleNote }) +
-    '<p class="ribbon-key ribbon-key-blood">Drop in ANC (infection-fighting cells)</p>' +
+    '<p class="ribbon-key ribbon-key-blood">Drop in ANC (infection-fighting cells, striped bars)</p>' +
     '</div>' +
     '</div>';
 }
@@ -748,6 +749,27 @@ function renderAll() {
   renderImpactHero(inputs);
   renderMlScenario(inputs);
   renderCharts(inputs);
+  renderRiskStatus();
+}
+
+// The single polite live region. It is rewritten only when the concise
+// summary string actually changes (urgent triage state or thermal risk
+// band), so screen readers are never spammed on every keystroke.
+function renderRiskStatus() {
+  const statusEl = $('#risk-status');
+  if (!statusEl) {
+    return;
+  }
+  const urgent = Boolean(state.neutropenia && state.neutropenia.redFlags && state.neutropenia.redFlags.urgent);
+  const band = state.thermalRisk ? state.thermalRisk.band : '';
+  const newStatus = urgent
+    ? 'Urgent: call oncology triage line now'
+    : band
+      ? 'Risk level: ' + band
+      : '';
+  if (statusEl.textContent !== newStatus) {
+    statusEl.textContent = newStatus;
+  }
 }
 
 // ---------- Caregiver log ----------
@@ -757,7 +779,7 @@ function symptomFlags(symptom) {
     shakingChills: symptom === 'Chills',
     shortnessOfBreath: symptom === 'Shortness of breath',
     persistentVomiting: symptom === 'Vomiting',
-    confusion: false
+    confusion: symptom === 'Confusion'
   };
 }
 

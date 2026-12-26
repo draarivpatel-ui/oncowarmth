@@ -348,3 +348,48 @@ test('missing temperature with no flags is not urgent', () => {
   assert.equal(r.urgent, false);
   assert.equal(r.tempF, null);
 });
+
+// ---------- Caregiver log red-flag path ----------
+
+// Mirrors the symptom-to-flag mapping used by the caregiver log in src/app.js
+// (symptomFlags). The mapping itself is guarded by a source check in
+// tests/hygiene.test.mjs; these tests verify the triage outcome end to end.
+function logSymptomFlags(symptom) {
+  return {
+    shakingChills: symptom === 'Chills',
+    shortnessOfBreath: symptom === 'Shortness of breath',
+    persistentVomiting: symptom === 'Vomiting',
+    confusion: symptom === 'Confusion'
+  };
+}
+
+test('caregiver log Confusion symptom raises the urgent triage banner at normal temperature', () => {
+  const flags = logSymptomFlags('Confusion');
+  assert.equal(flags.confusion, true);
+  const r = evaluateRedFlags({ tempF: 98.6, ...flags });
+  assert.equal(r.urgent, true);
+  assert.deepEqual(r.reasons, ['confusion']);
+  assert.equal(r.banner, TRIAGE_BANNER);
+});
+
+test('caregiver log Confusion symptom reports the confusion reason label and guidance', () => {
+  const r = evaluateRedFlags({ tempF: 98.6, ...logSymptomFlags('Confusion') });
+  assert.deepEqual(r.reasonLabels, ['New confusion or unusual drowsiness']);
+  assert.ok(r.guidance.toLowerCase().includes('triage'));
+});
+
+test('caregiver log non-red-flag symptoms stay non-urgent at normal temperature', () => {
+  for (const symptom of ['None', 'Numbness or tingling', 'Pain on cold contact', 'Other']) {
+    const r = evaluateRedFlags({ tempF: 98.6, ...logSymptomFlags(symptom) });
+    assert.equal(r.urgent, false, 'symptom ' + symptom);
+    assert.equal(r.banner, null, 'symptom ' + symptom);
+  }
+});
+
+test('caregiver log red-flag symptoms each raise the urgent triage banner', () => {
+  for (const symptom of ['Chills', 'Shortness of breath', 'Vomiting', 'Confusion']) {
+    const r = evaluateRedFlags({ tempF: 98.6, ...logSymptomFlags(symptom) });
+    assert.equal(r.urgent, true, 'symptom ' + symptom);
+    assert.equal(r.banner, TRIAGE_BANNER, 'symptom ' + symptom);
+  }
+});

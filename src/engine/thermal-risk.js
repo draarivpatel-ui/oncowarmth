@@ -1,14 +1,20 @@
 // Cold-Induced Peripheral Neuropathy (CIPN) Thermal Risk Engine.
 //
-// Models published cold-sensitivity physics and oncology cycle patterns for
-// oxaliplatin, platinum, and taxane regimens:
-//   - NWS wind chill formula (valid for T <= 50 F and wind >= 3 mph) with a
-//     continuous transition outside that domain.
-//   - Post-infusion cold-sensitivity curve across cycle days 1..14: acute
-//     oxaliplatin cold hyperalgesia peaks on days 1..5 and tapers gradually,
-//     while cumulative cycle count raises the baseline sensitivity.
-//   - Contact-surface thermal shock risk (iced drinks, refrigerated items,
-//     bare metal, cold air inhalation).
+// Established standards used directly:
+//   - National Weather Service wind chill formula (valid for T <= 50 F and
+//     wind >= 3 mph) with a continuous transition outside that domain.
+//   - Standard oncology febrile neutropenia threshold of oral temperature
+//     >= 100.4 F / 38.0 C (applied in neutropenia.js).
+//   - Standard oxaliplatin acute cold-induced peripheral neuropathy window
+//     peaking in days 1 to 5 post-infusion.
+//
+// Educational heuristic parameters (deliberate modeling choices for
+// demonstration, not published constants and not fitted to patient data):
+//   - Gaussian acute sensitivity curve, sigma = 2.5, peaking on cycle day 3.
+//   - Baseline sensitivity increment of 0.15 per additional cycle beyond the
+//     first, capped at 0.6.
+//   - Contact factor weights 0.35 / 0.30 / 0.35.
+//   - Illustrative textbook ANC curve (defined in neutropenia.js).
 //
 // Output is a transparent 0-100 Thermal Trigger Risk Index with a severity
 // band, a component breakdown, and tailored winter protection actions.
@@ -66,7 +72,8 @@ export function windChillC(tempF, windMph) {
 }
 
 // Acute post-infusion cold sensitivity for a cycle day (1..28).
-// Peaks around day 3 (plateau across days 1..5) and tapers gradually.
+// Educational heuristic Gaussian (sigma 2.5) peaking around day 3, plateauing
+// across the established days 1..5 oxaliplatin acute window, then tapering.
 export function acuteSensitivity(cycleDay) {
   const d = clamp(cycleDay, 1, 28);
   const sigma = 2.5;
@@ -74,6 +81,8 @@ export function acuteSensitivity(cycleDay) {
 }
 
 // Cumulative baseline sensitivity raised by repeated cycles.
+// Educational heuristic increment: 0.15 per additional cycle beyond the
+// first, capped at 0.6 (cycle 1 yields 0).
 export function baselineSensitivity(cycleCount) {
   const c = Math.max(1, Math.floor(cycleCount));
   return Math.min(0.15 * (c - 1), 0.6);
@@ -86,7 +95,8 @@ export function coldSensitivity(cycleDay, cycleCount) {
   return clamp(raw / 1.6, 0, 1);
 }
 
-// Contact-surface thermal shock factors. Weights sum to 1.0.
+// Contact-surface thermal shock factors. Educational heuristic weights that
+// sum to 1.0; they are demonstration parameters, not published constants.
 export const CONTACT_FACTORS = {
   icedDrink: { weight: 0.35, label: 'Iced or refrigerated drink' },
   refrigeratedItem: { weight: 0.3, label: 'Refrigerated or frozen item handling' },
