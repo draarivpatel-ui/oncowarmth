@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OncoWarmth - Winter Comfort Companion for Oncology</title>
   <meta name="description" content="OncoWarmth is an offline-first educational self-tracking and winter-comfort planning companion for people undergoing oncology treatment. Not a medical device.">
-  <meta name="theme-color" content="#9c4423">
+  <meta name="theme-color" content="#f5f0ea">
   <link rel="stylesheet" href="./styles.css">
   <link rel="manifest" href="./manifest.webmanifest">
 </head>
@@ -17,9 +17,9 @@
       <h1>OncoWarmth</h1>
     </div>
     <div class="header-controls">
+      <button type="button" id="demo-start" class="btn btn-primary">Show me</button>
       <button type="button" id="theme-toggle" class="btn btn-ghost" aria-pressed="false">Dark theme</button>
       <button type="button" id="large-text-toggle" class="btn btn-ghost" aria-pressed="false">Large-text caregiver mode</button>
-      <button type="button" id="demo-start" class="btn btn-primary">Show me</button>
     </div>
   </header>
 
@@ -93,10 +93,10 @@
         <fieldset>
           <legend>Winter respiratory exposure</legend>
           <div class="field-grid">
-            <label for="input-crowd">Indoor crowd density (0 to 100)
+            <label for="input-crowd"><span class="range-label">Indoor crowd density (0 to 100) <output for="input-crowd" aria-hidden="true">40</output></span>
               <input type="range" id="input-crowd" name="crowd" min="0" max="100" value="40">
             </label>
-            <label for="input-ventilation">Room ventilation (0 to 100, higher is better)
+            <label for="input-ventilation"><span class="range-label">Room ventilation (0 to 100, higher is better) <output for="input-ventilation" aria-hidden="true">50</output></span>
               <input type="range" id="input-ventilation" name="ventilation" min="0" max="100" value="50">
             </label>
             <label for="input-mask">Mask tier
@@ -196,9 +196,9 @@
   </main>
 
   <aside id="demo-dock" class="demo-dock" aria-label="Show me tour" hidden>
-    <p id="demo-step-count" class="demo-step-count"></p>
     <h3 id="demo-title"></h3>
     <p id="demo-body"></p>
+    <p id="demo-step-count" class="demo-step-count"></p>
     <div class="demo-buttons">
       <button type="button" id="demo-prev" class="btn btn-ghost">Back</button>
       <button type="button" id="demo-next" class="btn btn-primary">Next</button>

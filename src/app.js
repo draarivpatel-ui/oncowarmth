@@ -5,7 +5,8 @@ import {
   computeThermalRisk,
   build24HourCurve,
   windChillF,
-  BOUNDARY_SHORT
+  BOUNDARY_SHORT,
+  RISK_BANDS
 } from './engine/thermal-risk.js';
 import {
   ancTrajectory,
@@ -13,6 +14,7 @@ import {
   respiratoryExposureIndex,
   evaluateRedFlags,
   ANC_NOTICE,
+  ANC_BASELINE,
   TRIAGE_BANNER,
   FEVER_THRESHOLD_F
 } from './engine/neutropenia.js';
@@ -29,7 +31,7 @@ import {
   buildHandoffHtml,
   escapeHtml
 } from './engine/export.js';
-import { buildLineChart } from './charts.js';
+import { buildLineChart, buildRiskGauge, buildCycleRibbon } from './charts.js';
 import {
   loadLog,
   addEntry,
@@ -47,7 +49,8 @@ const state = {
   neutropenia: null,
   mlDemo: null,
   log: [],
-  demoStep: -1
+  demoStep: -1,
+  freshPreset: false
 };
 
 const DEMO_STEPS = [
@@ -122,6 +125,10 @@ function applyTheme(theme) {
     const dark = theme === 'dark';
     btn.textContent = dark ? 'Light theme' : 'Dark theme';
     btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+  }
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute('content', theme === 'dark' ? '#1b1a20' : '#f5f0ea');
   }
 }
 
@@ -252,13 +259,41 @@ function applyPreset(id) {
   if (summary) {
     summary.textContent = preset.name + '. ' + preset.summary;
   }
+  state.freshPreset = true;
   renderAll();
+  state.freshPreset = false;
 }
 
 // ---------- Rendering ----------
 
 function bandClass(band) {
   return 'band-' + String(band).toLowerCase();
+}
+
+// A row label with a proportional bar beneath it, for component tables.
+function meterCell(label, points, max) {
+  const pct = max > 0 ? Math.min(100, Math.max(0, (points / max) * 100)) : 0;
+  return (
+    escapeHtml(label) +
+    '<span class="meter" aria-hidden="true"><span style="width:' + pct.toFixed(1) + '%"></span></span>'
+  );
+}
+
+function factItem(term, detail) {
+  return '<div><dt>' + escapeHtml(term) + '</dt><dd>' + escapeHtml(detail) + '</dd></div>';
+}
+
+// Linear 0 to 100 scale with the four severity bands and a position marker.
+function bandScale(score, activeBand) {
+  const cells = RISK_BANDS.map(
+    (b) =>
+      '<span class="scale-band tone-' + b.band.toLowerCase() + (b.band === activeBand ? ' is-active' : '') + '">' +
+      escapeHtml(b.band) + '</span>'
+  ).join('');
+  return (
+    '<div class="band-scale" aria-hidden="true"><span class="scale-marker" style="left:' +
+    Math.min(100, Math.max(0, score)) + '%"></span>' + cells + '</div>'
+  );
 }
 
 function renderThermal(inputs) {
@@ -277,25 +312,33 @@ function renderThermal(inputs) {
   ]
     .map(
       (r) =>
-        '<tr><td>' + escapeHtml(r[0]) + '</td><td>' + escapeHtml(r[1]) + ' / ' + escapeHtml(r[2]) + '</td></tr>'
+        '<tr><td>' + meterCell(r[0], r[1], r[2]) + '</td><td>' + escapeHtml(r[1]) + ' / ' + escapeHtml(r[2]) + '</td></tr>'
     )
     .join('');
   const actions = risk.actions.map((a) => '<li>' + escapeHtml(a) + '</li>').join('');
   container.innerHTML =
+    '<div class="split"><div>' +
     '<div class="risk-hero">' +
     '<span class="risk-score">' + escapeHtml(risk.score) + '</span>' +
     '<span class="risk-band ' + bandClass(risk.band) + '">' + escapeHtml(risk.band) + ' risk</span>' +
     '</div>' +
-    '<p class="risk-meta">Air ' + escapeHtml(risk.input.tempF) + ' F (' + escapeHtml(risk.tempC) +
-    ' C), wind ' + escapeHtml(risk.input.windMph) + ' mph (' + escapeHtml(risk.windKmh) +
-    ' km/h). Wind chill ' + escapeHtml(risk.windChillF) + ' F (' + escapeHtml(risk.windChillC) +
-    ' C). Cycle day ' + escapeHtml(risk.input.cycleDay) + ' of cycle ' + escapeHtml(risk.input.cycleCount) +
-    '. Cold sensitivity ' + escapeHtml(Math.round(risk.sensitivity.value * 100)) + ' percent ' +
-    '(acute ' + escapeHtml(Math.round(risk.sensitivity.acute * 100)) + ', baseline ' +
-    escapeHtml(Math.round(risk.sensitivity.baseline * 100)) + ').</p>' +
+    bandScale(risk.score, risk.band) +
     '<table class="component-table"><tr><th>Component</th><th>Points</th></tr>' + rows + '</table>' +
+    '</div><div>' +
     '<h3>Tailored winter protection actions</h3>' +
-    '<ul class="action-list">' + actions + '</ul>';
+    '<ul class="action-list">' + actions + '</ul>' +
+    '</div></div>' +
+    '<dl class="fact-list">' +
+    factItem('Air temperature', risk.input.tempF + ' F (' + risk.tempC + ' C)') +
+    factItem('Wind', risk.input.windMph + ' mph (' + risk.windKmh + ' km/h)') +
+    factItem('Wind chill', risk.windChillF + ' F (' + risk.windChillC + ' C)') +
+    factItem('Treatment cycle', 'Day ' + risk.input.cycleDay + ' of cycle ' + risk.input.cycleCount) +
+    factItem(
+      'Cold sensitivity',
+      Math.round(risk.sensitivity.value * 100) + ' percent (acute ' + Math.round(risk.sensitivity.acute * 100) +
+        ', baseline ' + Math.round(risk.sensitivity.baseline * 100) + ')'
+    ) +
+    '</dl>';
 }
 
 function renderNeutropenia(inputs) {
@@ -335,24 +378,16 @@ function renderNeutropenia(inputs) {
   if (container) {
     const comp = exposure.components;
     container.innerHTML =
-      '<p class="risk-meta">Winter respiratory exposure index: <strong>' +
-      escapeHtml(exposure.index) +
-      ' / 100</strong> (crowd ' +
-      escapeHtml(comp.crowd) +
-      ', ventilation ' +
-      escapeHtml(comp.ventilation) +
-      ', mask ' +
-      escapeHtml(comp.mask) +
-      ' with ' +
-      escapeHtml(exposure.maskLabel) +
-      ' tier, dry air ' +
-      escapeHtml(comp.dryness) +
-      ', humidity ' +
-      escapeHtml(exposure.humidityPct) +
-      ' percent).</p>' +
-      '<p class="risk-meta">' +
-      escapeHtml(redFlags.urgent ? redFlags.guidance : 'No urgent red flags from the entered values.') +
-      '</p>';
+      '<p class="exposure-line"><span class="exposure-score">' + escapeHtml(exposure.index) +
+      '</span> out of 100 on the winter respiratory exposure index</p>' +
+      '<span class="meter meter-wide" aria-hidden="true"><span style="width:' + escapeHtml(exposure.index) + '%"></span></span>' +
+      '<dl class="fact-list">' +
+      factItem('Crowd', comp.crowd + ' points') +
+      factItem('Ventilation', comp.ventilation + ' points') +
+      factItem('Mask, ' + exposure.maskLabel + ' tier', comp.mask + ' points') +
+      factItem('Dry air, ' + exposure.humidityPct + ' percent humidity', comp.dryness + ' points') +
+      '</dl>' +
+      (redFlags.urgent ? '' : '<p class="risk-meta">No urgent red flags from the entered values.</p>');
   }
 }
 
@@ -404,6 +439,8 @@ function renderMlMetrics() {
     ' train / ' +
     escapeHtml(state.mlDemo.testSize) +
     ' held-out test, zero target leakage).</p>' +
+    '<div class="split"><div>' +
+    '<h3>Held-out performance</h3>' +
     '<table class="metrics-table"><tr><th>Metric</th><th>This model</th><th>Majority baseline</th></tr>' +
     rows +
     '</table>' +
@@ -418,6 +455,7 @@ function renderMlMetrics() {
     ' to ' +
     escapeHtml(conf.brier.high.toFixed(4)) +
     '.</p>' +
+    '</div><div>' +
     '<h3>Calibration: 10-bin Expected Calibration Error</h3>' +
     '<p class="risk-meta">ECE = <strong>' +
     escapeHtml(cal.ece.toFixed(4)) +
@@ -425,6 +463,7 @@ function renderMlMetrics() {
     '<table class="metrics-table"><tr><th>Bin range</th><th>Count</th><th>Mean predicted</th><th>Observed rate</th></tr>' +
     binRows +
     '</table>' +
+    '</div></div>' +
     '<p class="notice">' +
     escapeHtml(state.mlDemo.calibrationNotice) +
     '</p>';
@@ -458,6 +497,25 @@ function renderMlScenario(inputs) {
     escapeHtml(BOUNDARY_SHORT);
 }
 
+// Charts are drawn at the width of their container so labels stay at a readable
+// size on phones and grow with large-text mode.
+function chartSize(container, heightEm) {
+  const rootPx = parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16;
+  const fontSize = rootPx * 0.78;
+  return {
+    width: Math.max(280, Math.round(container.clientWidth || 680)),
+    height: Math.round(fontSize * heightEm),
+    fontSize
+  };
+}
+
+const BAND_FILLS = RISK_BANDS.map((b) => ({
+  from: b.min,
+  to: Math.min(b.max, 100),
+  label: b.band,
+  fill: 'var(--tint-' + b.band.toLowerCase() + ')'
+}));
+
 function renderCharts(inputs) {
   // Chart (a): 24-hour winter comfort and wind-chill risk curve.
   const curve = build24HourCurve(inputs.thermal);
@@ -465,27 +523,29 @@ function renderCharts(inputs) {
   if (chart24) {
     const temps = curve.map((h) => h.windChillF);
     chart24.innerHTML = buildLineChart({
-      width: 680,
-      height: 300,
+      ...chartSize(chart24, 34),
+      stacked: true,
       title: '24-hour wind chill and thermal risk curve',
       xLabel: 'Hour of day',
-      yLabel: 'Wind chill (F)',
-      y2Label: 'Risk index (0-100)',
+      yLabel: 'Thermal risk index (0 to 100)',
+      y2Label: 'Wind chill (F)',
       xDomain: [0, 23],
-      yDomain: [Math.min.apply(null, temps) - 5, Math.max.apply(null, temps) + 5],
-      y2Domain: [0, 100],
+      yDomain: [0, 100],
+      y2Domain: [Math.min.apply(null, temps) - 3, Math.max.apply(null, temps) + 3],
       xTicks: [0, 4, 8, 12, 16, 20, 23],
+      yTicks: [0, 25, 50, 75, 100],
+      bands: BAND_FILLS,
       series: [
         {
-          name: 'Wind chill (F)',
-          color: '#2f6f8f',
-          points: curve.map((h) => ({ x: h.hour, y: h.windChillF }))
+          name: 'Thermal risk index',
+          color: 'var(--series-cold)',
+          points: curve.map((h) => ({ x: h.hour, y: h.riskScore }))
         },
         {
-          name: 'Thermal risk index',
-          color: '#9c4423',
+          name: 'Wind chill (F)',
+          color: 'var(--series-air)',
           axis: 'right',
-          points: curve.map((h) => ({ x: h.hour, y: h.riskScore }))
+          points: curve.map((h) => ({ x: h.hour, y: h.windChillF }))
         }
       ]
     });
@@ -494,30 +554,36 @@ function renderCharts(inputs) {
   // Chart (b): cycle ANC nadir and cold-sensitivity dual timeline.
   const n = inputs.neutropenia;
   const timeline = buildAncTimeline(n.cycleLength, { cycleCount: n.cycleCount });
+  const today = inputs.thermal.cycleDay;
   const chartAnc = $('#chart-anc');
   if (chartAnc) {
     chartAnc.innerHTML = buildLineChart({
-      width: 680,
-      height: 300,
+      ...chartSize(chartAnc, 34),
+      stacked: true,
       title: 'Illustrative ANC nadir and cold-sensitivity dual timeline',
       xLabel: 'Cycle day',
       yLabel: 'ANC (cells/uL, illustrative)',
-      y2Label: 'Cold sensitivity (0-1)',
+      y2Label: 'Cold sensitivity (0 to 1)',
       xDomain: [1, n.cycleLength],
       yDomain: [0, 3200],
       y2Domain: [0, 1],
+      yTicks: [0, 1000, 2000, 3000],
+      y2Ticks: [0, 0.5, 1],
       xTicks: timeline.filter((d) => d.day % Math.ceil(n.cycleLength / 7) === 0 || d.day === 1).map((d) => d.day),
+      xBands: [{ from: 7, to: 14, label: 'Expected nadir window', fill: 'var(--tint-window)' }],
+      marker: timeline.some((d) => d.day === today) ? { x: today } : null,
       series: [
         {
           name: 'ANC (illustrative)',
-          color: '#5f7a61',
+          color: 'var(--series-blood)',
+          area: true,
           points: timeline.map((d) => ({ x: d.day, y: d.anc }))
         },
         {
           name: 'Cold sensitivity',
-          color: '#9c4423',
+          color: 'var(--series-cold)',
           axis: 'right',
-          dashed: true,
+          area: true,
           points: timeline.map((d) => ({ x: d.day, y: d.sensitivity }))
         }
       ]
@@ -542,19 +608,27 @@ function renderLogChart() {
   const points = state.log.map((e, i) => ({ x: i + 1, y: Number(e.tempF) }));
   const threshold = state.log.map((e, i) => ({ x: i + 1, y: FEVER_THRESHOLD_F }));
   container.innerHTML = buildLineChart({
-    width: 680,
-    height: 260,
+    ...chartSize(container, 22),
     title: 'Logged oral temperatures with fever threshold',
     xLabel: 'Log entry',
     yLabel: 'Oral temperature (F)',
     xDomain: [1, Math.max(state.log.length, 2)],
     yDomain: [min, max],
-    xTicks: state.log.map((e, i) => i + 1),
+    xTicks: state.log.map((e, i) => i + 1).filter((v) => v % Math.ceil(state.log.length / 8) === 0),
+    bands: [{ from: FEVER_THRESHOLD_F, to: max, fill: 'var(--tint-high)' }],
     series: [
-      { name: 'Oral temp (F)', color: '#2f6f8f', points },
-      { name: 'Fever threshold 100.4 F', color: '#b3261e', dashed: true, points: threshold }
+      { name: 'Oral temp (F)', color: 'var(--series-air)', points },
+      { name: 'Fever threshold 100.4 F', color: 'var(--tone-high)', dashed: true, points: threshold }
     ]
   });
+}
+
+// Log times are stored as ISO strings and shown in the reader's local format.
+function displayTime(timestamp) {
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime())
+    ? String(timestamp)
+    : date.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 function renderLog() {
@@ -567,10 +641,11 @@ function renderLog() {
   } else {
     list.innerHTML = state.log
       .map((entry) => {
-        const when = escapeHtml(entry.timestamp);
+        const when = escapeHtml(displayTime(entry.timestamp));
         return (
-          '<li><span>' + when + '</span><span>' + escapeHtml(entry.tempF) + ' F</span><span>' +
-          escapeHtml(entry.symptom) + '</span><span>' + escapeHtml(entry.note || '') + '</span>' +
+          '<li><span class="log-time">' + when + '</span><strong>' + escapeHtml(entry.tempF) + ' F</strong><span>' +
+          escapeHtml(entry.symptom === 'None' ? 'No symptom' : entry.symptom) + '</span>' +
+          (entry.note ? '<span class="log-note">' + escapeHtml(entry.note) + '</span>' : '') +
           (entry.triage ? '<span class="log-urgent">URGENT: call oncology triage line</span>' : '') +
           '</li>'
         );
@@ -591,35 +666,83 @@ function renderImpactHero(inputs) {
   if (!preset || !risk || !neutro) {
     return;
   }
+  const flags = neutro.redFlags;
   const topAction = risk.actions.length > 0 ? risk.actions[0] : '';
-  const redFlagText = neutro.redFlags.urgent
-    ? '<strong class="impact-urgent">Urgent: ' + escapeHtml(neutro.redFlags.reasonLabels.join('; ')) +
-      '. ' + escapeHtml(neutro.redFlags.guidance) + '</strong>'
+
+  // The heading states the finding itself. An urgent red flag always outranks
+  // the cold-comfort score, so the triage call leads whenever one is present.
+  const heading = $('#impact-heading');
+  if (heading) {
+    heading.innerHTML = flags.urgent
+      ? escapeHtml(TRIAGE_BANNER)
+      : '<span class="ink-' + risk.band.toLowerCase() + '">' + escapeHtml(risk.band) +
+        ' risk</span> of cold-triggered nerve pain right now';
+  }
+  const hero = $('#impact-hero');
+  if (hero) {
+    hero.classList.toggle('is-urgent', flags.urgent);
+    hero.classList.toggle('is-fresh', state.freshPreset);
+  }
+
+  const timeline = neutro.timeline;
+  const today = risk.input.cycleDay;
+  const peak = timeline.reduce((a, d) => (d.sensitivity > a.sensitivity ? d : a));
+  const nadir = timeline.reduce((a, d) => (d.anc < a.anc ? d : a));
+  const cycleTitle =
+    today <= timeline.length
+      ? 'Day ' + today + ' of this ' + timeline.length + '-day cycle'
+      : 'Day ' + today + ' is past the end of this ' + timeline.length + '-day cycle';
+  const cycleText =
+    'Cold sensitivity peaks near day ' + peak.day + '. The illustrative ANC low falls near day ' + nadir.day +
+    ', when infection precautions matter most.';
+  const cycleNote = 'Textbook pattern, not a lab result.';
+
+  const symptomText = flags.urgent
+    ? flags.reasonLabels.join('; ')
     : 'No urgent red flags from the entered symptoms.';
+  const oral = flags.tempF === null ? 'Not entered' : flags.tempF + ' F';
+
   container.innerHTML =
-    '<p class="impact-profile">Active profile: <strong>' + escapeHtml(preset.name) + '</strong> (' +
-    escapeHtml(preset.regimen) + ')</p>' +
-    '<div class="impact-grid">' +
-    '<div class="impact-cell">' +
-    '<span class="impact-label">Cold-triggered nerve pain risk</span>' +
-    '<span class="impact-value"><span class="risk-score impact-score">' + escapeHtml(risk.score) + '</span>' +
-    ' <span class="risk-band ' + bandClass(risk.band) + '">' + escapeHtml(risk.band) + '</span></span>' +
+    '<p class="impact-profile">Active profile: <strong>' + escapeHtml(preset.name) + '</strong>, ' +
+    escapeHtml(preset.regimen) + '</p>' +
+    '<div class="impact-layout">' +
+    '<div class="impact-gauge">' +
+    buildRiskGauge({ score: risk.score, band: risk.band, bands: RISK_BANDS, title: 'Thermal Trigger Risk Index' }) +
+    '<p><span class="risk-band ' + bandClass(risk.band) + '">' + escapeHtml(risk.band) + ' cold risk</span></p>' +
     '</div>' +
-    '<div class="impact-cell">' +
-    '<span class="impact-label">Winter infection exposure</span>' +
-    '<span class="impact-value"><strong>' + escapeHtml(neutro.exposureIndex.index) + ' / 100</strong></span>' +
+    '<div class="impact-detail">' +
+    '<div class="impact-action"><p><strong>Do this now:</strong> ' +
+    escapeHtml(flags.urgent ? flags.guidance : topAction) + '</p>' +
+    (flags.urgent ? '<p class="impact-secondary">' + escapeHtml(topAction) + '</p>' : '') +
     '</div>' +
-    '<div class="impact-cell">' +
-    '<span class="impact-label">Symptom check</span>' +
-    '<span class="impact-value">' + redFlagText + '</span>' +
+    '<dl class="impact-figures">' +
+    '<div><dt>Wind chill</dt><dd><span class="figure">' + escapeHtml(risk.windChillF) + ' F</span>' +
+    '<span class="figure-note">Air ' + escapeHtml(risk.input.tempF) + ' F, wind ' + escapeHtml(risk.input.windMph) + ' mph</span></dd></div>' +
+    '<div><dt>Winter infection exposure</dt><dd><span class="figure">' + escapeHtml(neutro.exposureIndex.index) +
+    '<small> / 100</small></span><span class="meter" aria-hidden="true"><span style="width:' +
+    escapeHtml(neutro.exposureIndex.index) + '%"></span></span></dd></div>' +
+    '<div class="' + (flags.urgent ? 'impact-urgent' : '') + '"><dt>Oral temperature</dt><dd><span class="figure">' +
+    escapeHtml(oral) + '</span><span class="figure-note">' + escapeHtml(symptomText) + '</span></dd></div>' +
+    '</dl>' +
     '</div>' +
     '</div>' +
-    '<p class="impact-action"><strong>Do this now:</strong> ' + escapeHtml(topAction) + '</p>';
+    '<div class="impact-cycle">' +
+    '<div class="cycle-text"><h3>' + escapeHtml(cycleTitle) + '</h3><p>' + escapeHtml(cycleText) + '</p>' +
+    '<p class="cycle-note">' + escapeHtml(cycleNote) + '</p></div>' +
+    '<div class="cycle-plot">' +
+    '<p class="ribbon-key ribbon-key-cold">Cold sensitivity</p>' +
+    buildCycleRibbon({ timeline, today, baseline: ANC_BASELINE, label: cycleTitle + '. ' + cycleText + ' ' + cycleNote }) +
+    '<p class="ribbon-key ribbon-key-blood">Drop in ANC (infection-fighting cells)</p>' +
+    '</div>' +
+    '</div>';
 }
 
 function renderAll() {
   const inputs = readInputs();
   state.inputs = inputs;
+  for (const out of document.querySelectorAll('output[for]')) {
+    out.textContent = fieldValue('#' + out.getAttribute('for'));
+  }
   renderThermal(inputs);
   renderNeutropenia(inputs);
   renderImpactHero(inputs);
@@ -719,12 +842,21 @@ function downloadText(filename, text, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function handleExportPrint() {
+// The handoff document carries its own page styles for standalone use. Inside
+// the app they would restyle the live page, so styles.css handles print instead.
+function fillPrintArea() {
   const area = $('#print-area');
   if (!area) {
     return;
   }
   area.innerHTML = buildHandoffHtml(currentExportState());
+  for (const el of area.querySelectorAll('style, title, meta')) {
+    el.remove();
+  }
+}
+
+function handleExportPrint() {
+  fillPrintArea();
   window.print();
 }
 
@@ -783,7 +915,7 @@ function showDemoStep(index) {
     target.classList.add('demo-focus');
     target.scrollIntoView({
       behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-      block: 'center'
+      block: 'start'
     });
   }
 }
@@ -855,9 +987,17 @@ function bindEvents() {
     largeBtn.addEventListener('click', () => {
       const on = !document.documentElement.classList.contains('large-text');
       applyLargeText(on);
+      renderCharts(state.inputs);
       savePreference(LARGE_TEXT_KEY, on ? 'on' : 'off');
     });
   }
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => renderCharts(state.inputs), 120);
+  });
+  // Printing from the browser menu gets the same handoff summary as the button.
+  window.addEventListener('beforeprint', fillPrintArea);
   const logForm = $('#log-form');
   if (logForm) {
     logForm.addEventListener('submit', handleLogSubmit);
