@@ -6,6 +6,7 @@
 - **Hackathon page:** https://codethecure-winter-hackathon.devpost.com/
 - **Live demo:** https://aariv.xyz/oncowarmth/
 - **Repository:** https://github.com/draarivpatel-ui/oncowarmth
+- **Demo video:** https://youtu.be/2Zu-pgc82-s
 - **Project type:** Zero-backend, offline-first web application (plain HTML/CSS/ES modules, no build step, no runtime dependencies)
 - **License:** MIT
 
