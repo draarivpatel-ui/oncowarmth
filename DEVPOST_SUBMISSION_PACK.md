@@ -2,8 +2,10 @@
 
 - **Hackathon:** CodeTheCure Winter Hackathon: Advancing the Future of Oncology
 - **Category:** Patient Experience & Support
-- **Submission deadline:** January 5, 2027
+- **Submission deadline:** January 6, 2027, 12:00 AM EST
 - **Hackathon page:** https://codethecure-winter-hackathon.devpost.com/
+- **Live demo:** https://aariv.xyz/oncowarmth/
+- **Repository:** https://github.com/draarivpatel-ui/oncowarmth
 - **Project type:** Zero-backend, offline-first web application (plain HTML/CSS/ES modules, no build step, no runtime dependencies)
 - **License:** MIT
 
@@ -77,7 +79,7 @@ Engineering verification: **891 deterministic Node tests pass** (`npm test`) and
 
 ## AI disclosure
 
-This project was built with AI assistance. The author directed the design and requirements, and an AI coding agent (Mistral Vibe) generated the code, tests, and documentation, which the author reviewed and verified by running the full test suite and static checks. All numbers in this pack were produced by executing the project's own engines and test suite, not estimated. The ML model is trained exclusively on seeded synthetic data generated in code; no real patient data was used at any point.
+This project was built with AI coding assistance under human direction. The author designed the requirements, and an AI coding agent generated the code, tests, and documentation, which the author reviewed and verified by running the full test suite and static checks. All numbers in this pack were produced by executing the project's own engines and test suite, not estimated. The ML model is trained exclusively on seeded synthetic data generated in code; no real patient data was used at any point.
 
 ## What we would do next
 

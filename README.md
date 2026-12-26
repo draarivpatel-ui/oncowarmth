@@ -4,6 +4,9 @@ An offline-first, zero-backend educational web companion that helps people under
 
 Built for the **CodeTheCure Winter Hackathon: Advancing the Future of Oncology**, category **Patient Experience & Support**.
 
+**Live demo:** https://aariv.xyz/oncowarmth/
+**Repository:** https://github.com/draarivpatel-ui/oncowarmth
+
 > **Educational use only.** OncoWarmth is an educational self-tracking and winter-comfort planning companion. It is **not a medical device**, not a diagnostic tool, and **never replaces your oncology care team**. The ANC timeline is an illustrative textbook trajectory, not a lab measurement. The ML model is a synthetic educational demonstration trained on seeded fake data. Always contact your care team with medical questions or concerns.
 
 ## Contents
@@ -154,6 +157,10 @@ The full 10-bin reliability table (bin range, count, mean predicted probability,
 ## Privacy
 
 All data stays on the device. The only persistence is `localStorage` (caregiver log, theme, and large-text preference). There are no accounts, no servers, no analytics, and no network requests after the initial page load (the service worker caches the app shell for offline use).
+
+## AI disclosure
+
+This project was built with AI coding assistance under human direction. The author designed the requirements, reviewed all generated code and documentation, and verified every claim by running the full test suite and static checks.
 
 ## License
 
