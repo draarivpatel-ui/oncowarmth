@@ -67,7 +67,7 @@ Requires Node.js >= 20 only for tests and checks. The app itself is plain HTML, 
 index.html              App shell and all UI copy
 styles.css              Themes, layout, print styles, accessibility rules
 manifest.webmanifest    PWA manifest
-sw.js                   Service worker (cache prefix oncowarmth-v3 only)
+sw.js                   Service worker (cache prefix oncowarmth-v4 only)
 .nojekyll               0-byte file for static hosts
 src/
   app.js                UI controller (DOM wiring, Show me tour, exports)
@@ -90,7 +90,7 @@ Hard constraints honored throughout:
 - Zero calls to the platform random generator anywhere; all synthetic data comes from seeded mulberry32 streams.
 - Zero em dashes or en dashes in documentation and UI copy.
 - Zero absolute home-directory paths and zero personal PII (age, school, state).
-- Service worker cache names use the `oncowarmth-v3` prefix only.
+- Service worker cache names use the `oncowarmth-v4` prefix only.
 
 ## How the engines work
 
@@ -141,7 +141,7 @@ The full 10-bin reliability table (bin range, count, mean predicted probability,
 ## Tests and static checks
 
 - `npm test` runs **891 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, sensitivity curve shape, risk index bounds and monotonicity in temperature, wind, and cycle count, ANC curve bounds and nadir placement, the 100.4 F / 38.0 C fever threshold, exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs through the full split+train pipeline), 10-bin ECE and reliability table correctness, seeded bootstrap 95% CI determinism and containment, all four presets, CSV/JSON/printable exports, chart math, storage behavior, PRNG reference sequences, and full-pipeline determinism.
-- `npm run check` runs **38 static checks** (`scripts/check.mjs`): syntax check on every JS/MJS file, zero external runtime URLs, zero platform random calls, zero absolute home paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, package.json contract, manifest validity, service worker cache prefix, boundary statement presence, and ES module named-import verification (39 named imports verified across 9 modules).
+- `npm run check` runs **38 static checks** (`scripts/check.mjs`): syntax check on every JS/MJS file, zero external runtime URLs, zero platform random calls, zero absolute home paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, package.json contract, manifest validity, service worker cache prefix, boundary statement presence, and ES module named-import verification (43 named imports verified across 9 modules).
 
 ## Accessibility
 

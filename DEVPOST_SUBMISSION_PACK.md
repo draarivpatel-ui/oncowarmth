@@ -9,7 +9,7 @@
 
 > **Educational boundary.** OncoWarmth is an educational self-tracking and winter-comfort planning companion. It is not a medical device, not a diagnostic tool, and never replaces an oncology care team. The ANC timeline is an illustrative textbook trajectory, not a lab measurement. The ML model is a synthetic educational demonstration trained on seeded fake data, not real patients.
 
-## Project Description Abstract (295 words, limit 300)
+## Project Description Abstract (296 words, limit 300)
 
 OncoWarmth is a zero-backend, offline-first web companion that helps people undergoing chemotherapy plan winter days safely and communicate clearly with their care teams. Cold-induced peripheral neuropathy is a well-documented side effect of oxaliplatin, platinum, and taxane regimens: cold air, iced drinks, and bare metal can trigger painful symptoms in the days after infusion. Winter also brings respiratory infection risk exactly when chemotherapy-driven neutrophil counts reach their nadir. OncoWarmth addresses both problems in one accessible, privacy-preserving tool that runs entirely on the patient's device.
 
@@ -17,7 +17,7 @@ The app computes a transparent 0-100 Thermal Trigger Risk Index from the Nationa
 
 Four curated personas, interactive SVG charts, a caregiver symptom log persisted in localStorage, a six-step Show me tour, light and dark themes, a large-text caregiver mode, and printable clinic handoff, CSV, and JSON exports round out the experience. 891 deterministic tests and a static hygiene checker verify every claim. OncoWarmth is an educational self-tracking and winter-comfort planning companion, not a medical device, and never replaces an oncology care team.
 
-(Word count verified by whitespace tokenization: 295 words.)
+(Word count verified by whitespace tokenization: 296 words.)
 
 ## The problem
 
@@ -66,12 +66,12 @@ Held-out calibration and uncertainty (seeded, deterministic):
 
 The full 10-bin reliability table (bin range, count, mean predicted probability, observed positive rate) is rendered in the ML Validation UI panel. The synthetic benchmark uses a fixed logistic ground-truth process for educational demonstration; real clinical calibration requires hospital validation data.
 
-Engineering verification: **891 deterministic Node tests pass** (`npm test`) and **38 static checks pass** (`npm run check`), including zero external runtime URLs, zero platform random calls (seeded mulberry32 only), zero em/en dashes in docs and UI, ES module named-import verification (39 imports across 9 modules), and full-pipeline determinism proofs.
+Engineering verification: **891 deterministic Node tests pass** (`npm test`) and **38 static checks pass** (`npm run check`), including zero external runtime URLs, zero platform random calls (seeded mulberry32 only), zero em/en dashes in docs and UI, ES module named-import verification (43 named imports across 9 modules), and full-pipeline determinism proofs.
 
 ## How it is built
 
 - Plain `index.html`, `styles.css`, and ES modules under `src/`; no framework, no bundler, no backend, no external runtime URLs.
-- `sw.js` service worker (cache prefix `oncowarmth-v3` only) caches the app shell for offline use; `manifest.webmanifest` makes it installable.
+- `sw.js` service worker (cache prefix `oncowarmth-v4` only) caches the app shell for offline use; `manifest.webmanifest` makes it installable.
 - Engines are pure functions, which is what makes 891 deterministic tests possible: NWS wind chill with continuous out-of-domain transition, Gaussian acute sensitivity peaking day 3 with cycle-count baseline, Gaussian ANC dip, weighted exposure index, threshold red-flag evaluator, fixed-step L2 logistic regression with train-only standardization, deterministic 10-bin ECE with reliability table, and seeded 1,000-iteration bootstrap 95% confidence intervals.
 - Accessibility: semantic landmarks, skip link, aria-live regions, role=alert banners, visible focus, WCAG AA contrast in both themes, 20px large-text mode, and prefers-reduced-motion support.
 
