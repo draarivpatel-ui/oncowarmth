@@ -139,6 +139,111 @@ test('CSV contains no em or en dashes', () => {
   assert.ok(!csv.includes('\u2014') && !csv.includes('\u2013'));
 });
 
+// ---------- CSV formula injection neutralization ----------
+
+test('CSV neutralizes notes starting with =', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '=cmd|\'/c calc\'!A1', triage: false }]);
+  assert.ok(csv.includes("'=cmd|'/c calc'!A1"));
+  assert.ok(!csv.includes('\n=cmd'));
+});
+
+test('CSV neutralizes notes starting with +', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '+SUM(1,2)', triage: false }]);
+  assert.ok(csv.includes("'+SUM(1,2)"));
+});
+
+test('CSV neutralizes notes starting with -', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '-1+1', triage: false }]);
+  assert.ok(csv.includes("'-1+1"));
+});
+
+test('CSV neutralizes notes starting with @', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '@eval(1+1)', triage: false }]);
+  assert.ok(csv.includes("'@eval(1+1)"));
+});
+
+test('CSV neutralizes notes starting with tab then =', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '\t=1+1', triage: false }]);
+  assert.ok(csv.includes("'\t=1+1"));
+});
+
+test('CSV neutralizes notes starting with CR then =', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '\r=1+1', triage: false }]);
+  assert.ok(csv.includes("'\r=1+1"));
+});
+
+test('CSV neutralizes notes starting with space then =', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: ' =HYPERLINK("http://evil.com")', triage: false }]);
+  assert.ok(csv.includes("' =HYPERLINK("));
+});
+
+test('CSV neutralizes notes starting with multiple spaces then +', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '   +cmd', triage: false }]);
+  assert.ok(csv.includes("'   +cmd"));
+});
+
+test('CSV keeps numeric tempF values untouched (no apostrophe prefix)', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: 'ok', triage: false }]);
+  const lines = csv.trim().split('\n');
+  const row = lines[2];
+  assert.ok(row.includes(',98.6,'));
+  assert.ok(!row.includes("'98.6"));
+});
+
+test('CSV keeps negative numeric values untouched', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: -5.2, symptom: 'None', note: 'ok', triage: false }]);
+  const lines = csv.trim().split('\n');
+  const row = lines[2];
+  assert.ok(row.includes(',-5.2,'));
+  assert.ok(!row.includes("'-5.2"));
+});
+
+test('CSV keeps zero numeric value untouched', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 0, symptom: 'None', note: 'ok', triage: false }]);
+  const lines = csv.trim().split('\n');
+  const row = lines[2];
+  assert.ok(row.includes(',0,'));
+  assert.ok(!row.includes("'0"));
+});
+
+test('CSV does not neutralize benign notes', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: 'feeling cold, shaky', triage: false }]);
+  assert.ok(csv.includes('feeling cold, shaky'));
+  assert.ok(!csv.includes("'feeling"));
+});
+
+test('CSV does not neutralize notes with formula chars not at start', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: 'a=b and c+d', triage: false }]);
+  assert.ok(csv.includes('a=b and c+d'));
+  assert.ok(!csv.includes("'a=b"));
+});
+
+test('CSV neutralizes hostile symptom values too', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: '=1+1', note: 'ok', triage: false }]);
+  assert.ok(csv.includes("'=1+1"));
+});
+
+test('CSV neutralizes hostile timestamp values too', () => {
+  const csv = buildCsv([{ timestamp: '@SUM(1)', tempF: 98.6, symptom: 'None', note: 'ok', triage: false }]);
+  assert.ok(csv.includes("'@SUM(1)"));
+});
+
+test('CSV formula neutralization survives RFC 4180 quoting', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '=cmd,"evil"', triage: false }]);
+  // After apostrophe prefix: '=cmd,"evil" then RFC 4180 quoting wraps and doubles quotes
+  assert.ok(csv.includes("'=cmd,"));
+  assert.ok(csv.includes('""evil""'));
+});
+
+test('CSV numeric tempF stays numeric even when note is hostile', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 100.4, symptom: 'Chills', note: '=eval(x)', triage: true }]);
+  const lines = csv.trim().split('\n');
+  const row = lines[2];
+  assert.ok(row.includes(',100.4,'));
+  assert.ok(row.includes("'=eval(x)"));
+  assert.ok(!row.includes("'100.4"));
+});
+
 // ---------- Canonical JSON ----------
 
 test('canonicalJson sorts object keys', () => {

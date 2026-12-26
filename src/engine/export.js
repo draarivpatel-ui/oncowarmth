@@ -19,8 +19,20 @@ export function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+// Matches string cells whose first non-whitespace character is a spreadsheet
+// formula trigger (=, +, -, @) or a tab/CR that spreadsheet apps strip before
+// parsing. Numeric JavaScript values bypass this check entirely so genuine
+// numbers (including negative deltas and temperatures) stay numeric.
+const CSV_FORMULA_TRIGGER = /^[\t\r ]*[=+\-@\t\r]/;
+
 function csvEscape(value) {
-  const s = String(value ?? '');
+  if (typeof value === 'number') {
+    return String(value);
+  }
+  let s = String(value ?? '');
+  if (CSV_FORMULA_TRIGGER.test(s)) {
+    s = "'" + s;
+  }
   if (/[",\n\r]/.test(s)) {
     return '"' + s.replace(/"/g, '""') + '"';
   }

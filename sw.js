@@ -1,9 +1,9 @@
 // OncoWarmth service worker. Scoped cache names use the "oncowarmth-" namespace;
-// active cache is "oncowarmth-v5-shell" and older "oncowarmth-*" caches are pruned on activate.
+// active cache is "oncowarmth-v6-shell" and older "oncowarmth-*" caches are pruned on activate.
 // The app shell is precached so the entire experience works offline after first load.
 
 const CACHE_SCOPE = 'oncowarmth-';
-const CACHE_NAME = 'oncowarmth-v5-shell';
+const CACHE_NAME = 'oncowarmth-v6-shell';
 
 const APP_SHELL = [
   './',
