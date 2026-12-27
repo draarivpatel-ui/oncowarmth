@@ -1221,7 +1221,7 @@ input[type='range'] {
 .handoff-demo-stamp strong {
   display: inline-block;
   padding: 0.15rem 0.6rem;
-  border: 1px solid var(--alert);
+  border: 1px solid var(--tone-high);
   border-radius: 999px;
   color: var(--text-high);
   font-size: 0.8125rem;
@@ -1237,7 +1237,7 @@ input[type='range'] {
 }
 
 .handoff-safety-911 {
-  border-color: var(--alert);
+  border-color: var(--tone-high);
   background: var(--tint-high);
 }
 
@@ -1255,7 +1255,7 @@ input[type='range'] {
 }
 
 .handoff-safety-monitor {
-  border-color: var(--tone-moderate);
+  border-color: var(--text-moderate);
   background: var(--tint-moderate);
 }
 

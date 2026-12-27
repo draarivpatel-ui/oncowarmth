@@ -632,7 +632,8 @@ function renderMlScenario(inputs) {
     return;
   }
   const redFlags = state.neutropenia ? state.neutropenia.redFlags : null;
-  const urgent = Boolean(redFlags && redFlags.urgent);
+  const logUrgent = Boolean(state.urgentState && state.urgentState.logUrgent);
+  const urgent = Boolean((redFlags && redFlags.urgent) || logUrgent);
   const tempAssessed = Boolean(redFlags && redFlags.tempAssessed);
   if (urgent || !tempAssessed) {
     const info = scenarioRiskText({ probability: NaN, urgent, tempAssessed });
@@ -1176,7 +1177,8 @@ function currentMlProbability(inputs) {
     return null;
   }
   const redFlags = state.neutropenia.redFlags;
-  if (redFlags.urgent || !redFlags.tempAssessed) {
+  const logUrgent = Boolean(state.urgentState && state.urgentState.logUrgent);
+  if (redFlags.urgent || logUrgent || !redFlags.tempAssessed) {
     return null;
   }
   const t = inputs.thermal;

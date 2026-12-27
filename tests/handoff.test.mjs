@@ -447,11 +447,17 @@ test('handoff model: 24h-persisted urgent event appears in banner and log', () =
   ];
   const urgentState = deriveUrgentState({ currentUrgent: false, logEntries: log }, NOW);
   const redFlags = evaluateRedFlags({ tempF: 98.6 });
-  const model = buildShiftHandoffModel(baseState({ redFlags, urgentState, logEntries: log }));
+  const state = baseState({ redFlags, urgentState, logEntries: log, mlProbability: 0.05 });
+  const model = buildShiftHandoffModel(state);
+  const text = buildShiftHandoffText(state);
+  const html = buildShiftHandoffHtml(state);
   assert.equal(model.safety.urgent, true);
   assert.equal(model.safety.source, 'log');
   assert.equal(model.tempLog.urgentCount, 1);
   assert.equal(model.allLoggedUrgentCount, 1);
+  assert.equal(model.mlNote.hidden, true);
+  assert.ok(!text.includes('5 percent'));
+  assert.ok(!html.includes('5 percent'));
 });
 
 // ---------- Full model: blank/unassessed temp (zero fake 98.6) ----------

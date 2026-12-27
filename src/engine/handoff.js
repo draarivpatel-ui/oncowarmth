@@ -228,12 +228,13 @@ export function handoffTemperatureLog({ logEntries, now = Date.now() }) {
 
 // ---------- ML note ----------
 
-// The ML score is hidden whenever red flags are active or the temperature
-// was not validly assessed. When shown, the probability caps at "over 99
-// percent" via formatProbability.
-export function handoffMlNote({ redFlags, mlProbability }) {
+// The ML score is hidden whenever current or persisted 24h red flags are
+// active or the temperature was not validly assessed. When shown, the
+// probability caps at "over 99 percent" via formatProbability.
+export function handoffMlNote({ redFlags, urgentState, mlProbability }) {
   const flags = redFlags || { urgent: false, tempAssessed: false };
-  if (flags.urgent) {
+  const logUrgent = Boolean(urgentState && urgentState.logUrgent);
+  if (flags.urgent || logUrgent) {
     return { hidden: true, text: ML_HIDDEN_NOTICE };
   }
   if (!flags.tempAssessed) {
@@ -261,7 +262,7 @@ export function buildShiftHandoffModel(state = {}) {
   const safety = handoffSafetyBanner({ redFlags, urgentState });
   const regimen = handoffRegimenInfo({ thermalRisk });
   const tempLog = handoffTemperatureLog({ logEntries, now: state.now });
-  const mlNote = handoffMlNote({ redFlags, mlProbability });
+  const mlNote = handoffMlNote({ redFlags, urgentState, mlProbability });
 
   // Also surface any logged urgent entries across the whole log (not just
   // 24h) so the handoff never contradicts the log.
