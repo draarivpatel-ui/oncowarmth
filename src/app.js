@@ -57,6 +57,13 @@ import {
   buildSevenDayStrip,
   buildSevenDayCaption
 } from './engine/seven-day-strip.js';
+import {
+  buildReadinessModel,
+  checklistToBitmask,
+  bitmaskToChecklist,
+  CHECKLIST_ITEMS,
+  CHECKLIST_NOTICE
+} from './engine/readiness-checklist.js';
 import { buildLineChart, buildRiskGauge, buildCycleRibbon } from './charts.js';
 import {
   loadLog,
@@ -66,7 +73,8 @@ import {
   savePreference,
   THEME_KEY,
   LARGE_TEXT_KEY,
-  URGENT_ACK_KEY
+  URGENT_ACK_KEY,
+  CHECKLIST_KEY
 } from './storage.js';
 
 const state = {
@@ -79,6 +87,7 @@ const state = {
   urgentAckAt: null,
   mlDemo: null,
   log: [],
+  checklistMask: 0,
   demoStep: -1,
   freshPreset: false
 };
@@ -962,6 +971,96 @@ function renderImpactHero(inputs) {
     '</div>';
 }
 
+// ---------- Home Cold-Safety Readiness Checklist ----------
+
+function renderReadiness() {
+  const inputs = state.inputs || readInputs();
+  const model = buildReadinessModel(state.checklistMask, {
+    tempF: inputs.thermal.tempF,
+    windMph: inputs.thermal.windMph,
+    regimen: inputs.thermal.regimen,
+    cycleDay: inputs.thermal.cycleDay,
+    contacts: inputs.thermal.contacts
+  });
+
+  const notice = $('#readiness-notice');
+  if (notice) {
+    notice.textContent = CHECKLIST_NOTICE;
+  }
+
+  const badge = $('#readiness-badge');
+  if (badge) {
+    badge.textContent = model.badge;
+    badge.classList.toggle('is-all-ready', model.allReady);
+    badge.classList.toggle('is-partial', !model.allReady && !model.noneReady);
+    badge.classList.toggle('is-none', model.noneReady);
+  }
+
+  const zonesContainer = $('#readiness-zones');
+  if (zonesContainer) {
+    zonesContainer.innerHTML = model.zones
+      .map((zone) => {
+        const items = zone.items
+          .map(
+            (item) =>
+              '<label class="readiness-item" for="ready-' + escapeHtml(item.id) + '">' +
+              '<input type="checkbox" id="ready-' + escapeHtml(item.id) + '" data-checklist-bit="' + item.bit + '"' +
+              (item.checked ? ' checked' : '') + '> ' +
+              escapeHtml(item.label) +
+              '</label>'
+          )
+          .join('');
+        return (
+          '<div class="readiness-zone">' +
+          '<p class="readiness-zone-label">' + escapeHtml(zone.label) +
+          ' <span class="readiness-zone-count">' + zone.checkedCount + '/' + zone.totalCount + '</span></p>' +
+          '<div class="readiness-items">' + items + '</div>' +
+          '</div>'
+        );
+      })
+      .join('');
+  }
+
+  const swapsContainer = $('#readiness-swaps');
+  if (swapsContainer) {
+    if (model.topSwaps.length > 0) {
+      const items = model.topSwaps
+        .map((swap) => '<li><strong>' + escapeHtml(swap.zoneLabel) + ':</strong> ' + escapeHtml(swap.label) + '</li>')
+        .join('');
+      swapsContainer.innerHTML =
+        '<h3>Top unaddressed swaps for today</h3><ul>' + items + '</ul>';
+    } else {
+      swapsContainer.innerHTML =
+        '<p class="readiness-swaps-empty">All readiness items checked. Keep up the warm habits and check in with your care team regularly.</p>';
+    }
+  }
+}
+
+function handleChecklistChange(event) {
+  const target = event.target;
+  if (!target || !target.matches || !target.matches('input[data-checklist-bit]')) {
+    return;
+  }
+  const bit = Number(target.getAttribute('data-checklist-bit'));
+  if (!Number.isInteger(bit) || bit < 0 || bit > 7) {
+    return;
+  }
+  if (target.checked) {
+    state.checklistMask |= 1 << bit;
+  } else {
+    state.checklistMask &= ~(1 << bit);
+  }
+  savePreference(CHECKLIST_KEY, String(state.checklistMask));
+  renderReadiness();
+  renderHandoff();
+}
+
+function applyChecklistMask(mask) {
+  state.checklistMask = Number.isInteger(mask) ? Math.min(255, Math.max(0, mask)) : 0;
+  savePreference(CHECKLIST_KEY, String(state.checklistMask));
+  renderReadiness();
+}
+
 function renderAll() {
   const inputs = readInputs();
   state.inputs = inputs;
@@ -981,6 +1080,7 @@ function renderAll() {
   renderMlScenario(inputs);
   renderCharts(inputs);
   renderSevenDayStrip();
+  renderReadiness();
   renderRiskStatus();
   renderTempHint(inputs);
   renderHandoff();
@@ -1216,6 +1316,7 @@ function currentHandoffState() {
     urgentState: state.urgentState,
     thermalRisk: state.thermalRisk,
     logEntries: state.log,
+    checklistMask: state.checklistMask,
     mlProbability: currentMlProbability(inputs)
   };
 }
@@ -1305,6 +1406,7 @@ function currentPlan() {
     cycleCount: t.cycleCount,
     exposureMinutes: t.exposureMinutes,
     contacts: t.contacts,
+    checklistMask: state.checklistMask,
     largeText: document.documentElement.classList.contains('large-text'),
     theme: document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'
   };
@@ -1368,6 +1470,7 @@ function applyCustomPlan(plan) {
   setFormChecked('#contact-refrigerated', plan.contacts.refrigeratedItem);
   setFormChecked('#contact-baremetal', plan.contacts.bareMetal);
   setFormChecked('#contact-coldair', plan.contacts.coldAirInhalation);
+  applyChecklistMask(plan.checklistMask);
   updatePersonaUi();
   renderAll();
 }
@@ -1391,6 +1494,7 @@ function applyPlanFromHash() {
   savePreference(LARGE_TEXT_KEY, plan.largeText ? 'on' : 'off');
   if (plan.presetId) {
     applyPreset(plan.presetId);
+    applyChecklistMask(plan.checklistMask);
   } else {
     applyCustomPlan(plan);
   }
@@ -1646,6 +1750,12 @@ function bindEvents() {
   if (planCopyBtn) {
     planCopyBtn.addEventListener('click', handlePlanCopy);
   }
+  // Readiness checklist checkboxes are re-rendered on every state change, so
+  // bind by delegation on the stable zones container.
+  const readinessZones = $('#readiness-zones');
+  if (readinessZones) {
+    readinessZones.addEventListener('change', handleChecklistChange);
+  }
   // Apply a shared plan link pasted into an already-open tab. A hashchange to
   // a valid #plan= applies it; an invalid or absent plan leaves the current
   // session untouched (applyPlanFromHash is a no-op then). In-page anchors
@@ -1684,6 +1794,8 @@ function init() {
   renderMlMetrics();
   state.log = loadLog();
   state.urgentAckAt = loadPreference(URGENT_ACK_KEY);
+  const savedChecklist = loadPreference(CHECKLIST_KEY);
+  state.checklistMask = savedChecklist !== null ? Number(savedChecklist) || 0 : 0;
   applyPreset(DEFAULT_PRESET_ID);
   // A valid #plan= link overrides the default scenario and view preferences;
   // hostile or malformed links fall back to the default silently.

@@ -771,6 +771,134 @@ input[type='range'] {
   accent-color: var(--plum);
 }
 
+/* Home Cold-Safety Readiness Checklist */
+
+.readiness-badge {
+  display: inline-block;
+  margin: 0.75rem 0;
+  padding: 0.5rem 1.1rem;
+  border: 2px solid var(--rule-strong);
+  border-radius: 999px;
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.readiness-badge.is-all-ready {
+  border-color: var(--tone-low);
+  background: var(--tint-low);
+  color: var(--text-low);
+}
+
+.readiness-badge.is-partial {
+  border-color: var(--tone-moderate);
+  background: var(--tint-moderate);
+  color: var(--text-moderate);
+}
+
+.readiness-badge.is-none {
+  border-color: var(--tone-elevated);
+  background: var(--tint-elevated);
+  color: var(--text-elevated);
+}
+
+.readiness-zones {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
+.readiness-zone {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-small);
+  background: var(--sunken);
+}
+
+.readiness-zone-label {
+  margin: 0 0 0.5rem;
+  font-family: var(--serif);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.readiness-zone-count {
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
+.readiness-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.readiness-item {
+  display: flex;
+  flex-direction: row;
+  gap: 0.7rem;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.readiness-item:hover {
+  border-color: var(--plum);
+}
+
+.readiness-item:has(input:checked) {
+  border-color: var(--plum);
+  background: var(--plum-tint);
+}
+
+.readiness-item input {
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0;
+  accent-color: var(--plum);
+}
+
+.readiness-swaps {
+  margin: 1rem 0 0;
+  padding: 0.9rem 1.1rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+}
+
+.readiness-swaps h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+}
+
+.readiness-swaps ul {
+  margin: 0;
+  padding-left: 1.2rem;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.readiness-swaps li {
+  margin: 0.25rem 0;
+}
+
+.readiness-swaps .readiness-swaps-empty {
+  color: var(--ink-muted);
+  font-size: 0.9375rem;
+}
+
 /* Temperature field with its F/C unit selector. Both controls keep the
    44px minimum target size on phones. */
 .temp-row {
@@ -1909,6 +2037,51 @@ input[type='range'] {
 
   #print-area .handoff-boundary,
   #print-area .handoff-threshold {
+    font-size: 8.5pt;
+    color: #64525d;
+  }
+
+  /* Readiness checklist print styles */
+
+  #print-area .handoff-readiness-badge {
+    margin: 0.2rem 0;
+    font-size: 10pt;
+  }
+
+  #print-area .handoff-readiness-zone {
+    margin: 0.3rem 0;
+    break-inside: avoid;
+  }
+
+  #print-area .handoff-readiness-zone-label {
+    margin: 0.2rem 0 0.1rem;
+    font-size: 9.5pt;
+  }
+
+  #print-area .handoff-readiness-items {
+    margin: 0;
+    padding-left: 1.2rem;
+    font-size: 9pt;
+    line-height: 1.4;
+  }
+
+  #print-area .handoff-readiness-items li {
+    padding: 0.1rem 0;
+  }
+
+  #print-area .handoff-readiness-swaps {
+    margin: 0.2rem 0;
+    font-size: 9.5pt;
+  }
+
+  #print-area .handoff-readiness-swaps-list {
+    margin: 0;
+    padding-left: 1.2rem;
+    font-size: 9pt;
+  }
+
+  #print-area .handoff-readiness-notice {
+    margin: 0.3rem 0 0;
     font-size: 8.5pt;
     color: #64525d;
   }

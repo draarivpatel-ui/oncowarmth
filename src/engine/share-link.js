@@ -3,25 +3,29 @@
 // A plan link encodes ONLY non-identifying scenario settings into the URL
 // hash (#plan=...): the selected regimen or curated preset, the cold-weather
 // exposure parameters (air temperature, wind, cycle day, cycle count,
-// outdoor exposure minutes, contact exposures), and handoff view preferences
-// (theme and large-text caregiver mode). It NEVER contains a patient name,
-// free-text notes, caregiver log entries, ML scores, or any other private
-// health information.
+// outdoor exposure minutes, contact exposures), the home cold-safety
+// readiness checklist bitmask (8 booleans, zero PHI), and handoff view
+// preferences (theme and large-text caregiver mode). It NEVER contains a
+// patient name, free-text notes, caregiver log entries, ML scores, or any
+// other private health information.
 //
-// Wire format: #plan=1.<pairs> where <pairs> is key=value&key=value with
-// encodeURIComponent-escaped values. Schema version 1. Decoding is strict:
-// any malformed, hostile, duplicated, out-of-range, or wrong-typed payload
-// returns { ok: false } and never throws, so the app falls back to the
-// default scenario with zero console errors.
+// Wire format: #plan=2.<pairs> where <pairs> is key=value&key=value with
+// encodeURIComponent-escaped values. Schema version 2 (adds the readiness
+// checklist bitmask key "c"; version 1 payloads are rejected and fall back
+// to the default scenario). Decoding is strict: any malformed, hostile,
+// duplicated, out-of-range, or wrong-typed payload returns { ok: false }
+// and never throws, so the app falls back to the default scenario with zero
+// console errors.
 //
 // EDUCATIONAL ONLY. OncoWarmth is not a medical device and never replaces
 // an oncology care team.
 
 import { getPreset } from './presets.js';
 import { normalizeRegimen } from './thermal-risk.js';
+import { CHECKLIST_MAX_MASK } from './readiness-checklist.js';
 
 export const PLAN_HASH_PREFIX = '#plan=';
-export const PLAN_SCHEMA_VERSION = '1';
+export const PLAN_SCHEMA_VERSION = '2';
 export const PLAN_MAX_PAYLOAD = 300;
 
 export const PLAN_LINK_NOTE =
@@ -77,12 +81,15 @@ export function bitmaskToContacts(mask) {
 
 // Encode a normalized plan into the payload string that follows "#plan=".
 // plan: { presetId, regimen, tempF, windMph, cycleDay, cycleCount,
-//         exposureMinutes, contacts, largeText, theme }
+//         exposureMinutes, contacts, checklistMask, largeText, theme }
 // Numeric fields are sanitized into their valid ranges first, so encodePlan
 // always emits a payload that decodePlan accepts (round-trip guarantee).
 export function encodePlan(plan) {
   const source = plan || {};
   const preset = source.presetId ? getPreset(source.presetId) : null;
+  const checklistMask = Number.isInteger(source.checklistMask)
+    ? Math.min(CHECKLIST_MAX_MASK, Math.max(0, source.checklistMask))
+    : 0;
   const pairs = [];
   pairs.push(['p', preset ? preset.id : 'custom']);
   if (!preset) {
@@ -94,6 +101,7 @@ export function encodePlan(plan) {
     pairs.push(['e', formatNumber(clampToLimit(source.exposureMinutes, LIMITS.exposureMinutes))]);
     pairs.push(['k', String(contactsToBitmask(source.contacts))]);
   }
+  pairs.push(['c', String(checklistMask)]);
   pairs.push(['l', source.largeText ? '1' : '0']);
   pairs.push(['h', THEME_IDS.includes(source.theme) ? source.theme : 'light']);
   const body = pairs.map((pair) => pair[0] + '=' + encodeURIComponent(pair[1])).join('&');
@@ -193,6 +201,14 @@ export function decodePlan(payload) {
     if (typeof p !== 'string' || !RE_PRESET.test(p)) {
       return fail();
     }
+    const cRaw = map.get('c');
+    if (typeof cRaw !== 'string' || !RE_INTEGER.test(cRaw)) {
+      return fail();
+    }
+    const c = Number(cRaw);
+    if (!Number.isInteger(c) || c < 0 || c > CHECKLIST_MAX_MASK) {
+      return fail();
+    }
     const l = map.get('l');
     if (l !== '0' && l !== '1') {
       return fail();
@@ -208,9 +224,9 @@ export function decodePlan(payload) {
     }
 
     if (preset) {
-      // Preset branch carries exactly { p, l, h }; scenario values come from
-      // the curated preset so the demo-data stamp is preserved on load.
-      if (map.size !== 3) {
+      // Preset branch carries exactly { p, c, l, h }; scenario values come
+      // from the curated preset so the demo-data stamp is preserved on load.
+      if (map.size !== 4) {
         return fail();
       }
       const t = preset.thermal;
@@ -230,14 +246,15 @@ export function decodePlan(payload) {
             bareMetal: Boolean(t.contacts.bareMetal),
             coldAirInhalation: Boolean(t.contacts.coldAirInhalation)
           },
+          checklistMask: c,
           largeText: l === '1',
           theme: h
         }
       };
     }
 
-    // Custom branch carries exactly { p, r, t, w, d, n, e, k, l, h }.
-    if (map.size !== 10) {
+    // Custom branch carries exactly { p, r, t, w, d, n, e, k, c, l, h }.
+    if (map.size !== 11) {
       return fail();
     }
     const r = map.get('r');
@@ -278,6 +295,7 @@ export function decodePlan(payload) {
         cycleCount,
         exposureMinutes,
         contacts: bitmaskToContacts(k),
+        checklistMask: c,
         largeText: l === '1',
         theme: h
       }

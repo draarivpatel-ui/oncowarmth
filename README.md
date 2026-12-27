@@ -75,7 +75,7 @@ No build step, no dependencies, no backend.
 python3 -m http.server 8000
 # then visit http://localhost:8000
 
-# Run the test suite (1228 deterministic tests)
+# Run the test suite (1280 deterministic tests)
 npm test
 
 # Run the static hygiene checks
@@ -90,7 +90,7 @@ Requires Node.js >= 20 only for tests and checks. The app itself is plain HTML, 
 index.html              App shell and all UI copy
 styles.css              Themes, layout, print styles, accessibility rules
 manifest.webmanifest    PWA manifest with local 192 and 512 icons
-sw.js                   Service worker (cache prefix oncowarmth-v10 only)
+sw.js                   Service worker (cache prefix oncowarmth-v11 only)
 .nojekyll               0-byte file for static hosts
 icons/                  Locally generated PNG icons (192, 512)
 src/
@@ -108,8 +108,9 @@ src/
     handoff.js          Shift Handoff Card model, text, and HTML builders
     share-link.js       Strict #plan= share-link codec (non-identifying only)
     seven-day-strip.js  Pure 7-day strip model, SVG builder, and caption
+    readiness-checklist.js  Home cold-safety readiness checklist engine
 scripts/check.mjs       Static hygiene checker
-tests/*.test.mjs        1228 deterministic Node tests
+tests/*.test.mjs        1280 deterministic Node tests
 ```
 
 Hard constraints honored throughout:
@@ -118,7 +119,7 @@ Hard constraints honored throughout:
 - Zero calls to the platform random generator anywhere; all synthetic data comes from seeded mulberry32 streams.
 - Zero em dashes or en dashes in documentation and UI copy.
 - Zero absolute home-directory paths and zero personal PII (age, school, state).
-- Service worker cache names use the `oncowarmth-v10` prefix only.
+- Service worker cache names use the `oncowarmth-v11` prefix only.
 
 ## How the engines work
 
@@ -195,8 +196,8 @@ The full 10-bin reliability table (bin range, count, mean predicted probability,
 
 ## Tests and static checks
 
-- `npm test` runs **1228 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, regimen-gated sensitivity curves and the oxaliplatin days 1-5 Moderate floor with always-on guidance, risk index bounds and monotonicity, ANC curve bounds and nadir placement across 7/14/21-day cycles, temperature parsing (blank to null, invalid ranges, Celsius hints, F/C conversion), the 100.4 F / 38.0 C fever threshold, tiered 911 and oncology-line guidance for all seven red flags, 24-hour logged-emergency persistence until acknowledgment, unread-notes "not assessed" exports, export contradiction prevention across CSV/JSON/handoff, ML score hiding and probability capping, honest ML baselines, exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs through the full split+train pipeline), 10-bin ECE and reliability table correctness, seeded bootstrap 95% CI determinism and containment, all four presets, CSV/JSON/printable exports, Shift Handoff Card generation across urgent-911, urgent-fever, 24h-persisted urgent, blank/unassessed temp (zero fake 98.6), oxaliplatin days 1-5 cold guidance, ML hiding when urgent, safe text escaping, abstract word count limit, chart math, colorblind-safe chart and ribbon pattern encoding, single-live-region accessibility structure, storage behavior, PRNG reference sequences, share-link round-trip plus a 40+ hostile-payload fuzz corpus and seeded byte fuzz, 7-day strip model/SVG builder with oxaliplatin floor and demo-stamp proofs and escaping safety, the ML-hide invariant on new surfaces, the `.copied` contrast state, and full-pipeline determinism.
-- `npm run check` runs **44 static checks** (`scripts/check.mjs`): syntax check on every JS/MJS file, zero external runtime URLs, zero platform random calls, zero absolute home paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, package.json contract, manifest validity, service worker cache prefix, boundary statement presence, and ES module named-import verification (103 named imports verified across 13 modules).
+- `npm test` runs **1280 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, regimen-gated sensitivity curves and the oxaliplatin days 1-5 Moderate floor with always-on guidance, risk index bounds and monotonicity, ANC curve bounds and nadir placement across 7/14/21-day cycles, temperature parsing (blank to null, invalid ranges, Celsius hints, F/C conversion), the 100.4 F / 38.0 C fever threshold, tiered 911 and oncology-line guidance for all seven red flags, 24-hour logged-emergency persistence until acknowledgment, unread-notes "not assessed" exports, export contradiction prevention across CSV/JSON/handoff, ML score hiding and probability capping, honest ML baselines, exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs through the full split+train pipeline), 10-bin ECE and reliability table correctness, seeded bootstrap 95% CI determinism and containment, all four presets, CSV/JSON/printable exports, Shift Handoff Card generation across urgent-911, urgent-fever, 24h-persisted urgent, blank/unassessed temp (zero fake 98.6), oxaliplatin days 1-5 cold guidance, ML hiding when urgent, safe text escaping, abstract word count limit, chart math, colorblind-safe chart and ribbon pattern encoding, single-live-region accessibility structure, storage behavior, PRNG reference sequences, share-link round-trip plus a 40+ hostile-payload fuzz corpus and seeded byte fuzz, 7-day strip model/SVG builder with oxaliplatin floor and demo-stamp proofs and escaping safety, readiness-checklist bitmask codec round-trips across all 256 masks, context-prioritized top-swap ranking, handoff readiness summary integration, the ML-hide invariant on new surfaces, the `.copied` contrast state, and full-pipeline determinism.
+- `npm run check` runs **45 static checks** (`scripts/check.mjs`): syntax check on every JS/MJS file, zero external runtime URLs, zero platform random calls, zero absolute home paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, package.json contract, manifest validity, service worker cache prefix, boundary statement presence, and ES module named-import verification (115 named imports verified across 14 modules).
 
 ## Accessibility
 

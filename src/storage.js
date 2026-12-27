@@ -5,6 +5,7 @@ export const STORAGE_KEY = 'oncowarmth-caregiver-log-v1';
 export const THEME_KEY = 'oncowarmth-theme';
 export const LARGE_TEXT_KEY = 'oncowarmth-large-text';
 export const URGENT_ACK_KEY = 'oncowarmth-urgent-ack';
+export const CHECKLIST_KEY = 'oncowarmth-readiness-checklist';
 
 function defaultStorage() {
   try {

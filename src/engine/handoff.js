@@ -44,6 +44,7 @@ import {
 } from './neutropenia.js';
 import { regimenLabel, OXALIPLATIN_ACUTE_MAX_DAY, fahrenheitToCelsius, round1 } from './thermal-risk.js';
 import { formatProbability, ML_HIDDEN_NOTICE, ML_TEMP_MISSING_NOTICE } from './ml-triage.js';
+import { buildReadinessModel, CHECKLIST_NOTICE } from './readiness-checklist.js';
 
 export const HANDOFF_TITLE = 'OncoWarmth Shift Handoff Card';
 
@@ -258,11 +259,23 @@ export function buildShiftHandoffModel(state = {}) {
   const generatedAt = state.generatedAt || null;
   const demoData = Boolean(state.demoData);
   const mlProbability = Number.isFinite(state.mlProbability) ? state.mlProbability : null;
+  const checklistMask = Number.isInteger(state.checklistMask) ? state.checklistMask : 0;
 
   const safety = handoffSafetyBanner({ redFlags, urgentState });
   const regimen = handoffRegimenInfo({ thermalRisk });
   const tempLog = handoffTemperatureLog({ logEntries, now: state.now });
   const mlNote = handoffMlNote({ redFlags, urgentState, mlProbability });
+
+  // Build the readiness checklist summary for the handoff. The context comes
+  // from the thermal risk input when available.
+  const thermalInput = (thermalRisk && thermalRisk.input) || {};
+  const readiness = buildReadinessModel(checklistMask, {
+    tempF: thermalInput.tempF,
+    windMph: thermalInput.windMph,
+    regimen: thermalInput.regimen,
+    cycleDay: thermalInput.cycleDay,
+    contacts: thermalInput.contacts
+  });
 
   // Also surface any logged urgent entries across the whole log (not just
   // 24h) so the handoff never contradicts the log.
@@ -277,6 +290,7 @@ export function buildShiftHandoffModel(state = {}) {
     safety,
     regimen,
     tempLog,
+    readiness,
     allLoggedUrgentCount: allLoggedUrgent.length,
     questions: HANDOFF_QUESTIONS,
     writeInLines: HANDOFF_WRITE_IN_LINES,
@@ -365,6 +379,24 @@ export function buildShiftHandoffText(state = {}) {
       ' across the full log.'
     );
   }
+  lines.push('');
+
+  // Readiness checklist
+  lines.push('=== HOME COLD-SAFETY READINESS CHECKLIST ===');
+  lines.push('Readiness: ' + model.readiness.badge);
+  for (const zone of model.readiness.zones) {
+    lines.push(zone.label + ': ' + zone.checkedCount + '/' + zone.totalCount);
+    for (const item of zone.items) {
+      lines.push('  [' + (item.checked ? 'x' : ' ') + '] ' + item.label);
+    }
+  }
+  if (model.readiness.topSwaps.length > 0) {
+    lines.push('Top unaddressed swaps for today:');
+    for (const swap of model.readiness.topSwaps) {
+      lines.push('  - ' + swap.zoneLabel + ': ' + swap.label);
+    }
+  }
+  lines.push(model.readiness.notice);
   lines.push('');
 
   // ML note
@@ -499,6 +531,35 @@ export function buildShiftHandoffHtml(state = {}) {
       ' across the full log.</p>'
     );
   }
+  parts.push('</section>');
+
+  // Readiness checklist
+  parts.push('<section class="handoff-section">');
+  parts.push('<h3>Home Cold-Safety Readiness Checklist</h3>');
+  parts.push('<p class="handoff-readiness-badge"><strong>' + escapeHtml(model.readiness.badge) + '</strong></p>');
+  for (const zone of model.readiness.zones) {
+    parts.push('<div class="handoff-readiness-zone">');
+    parts.push('<p class="handoff-readiness-zone-label"><strong>' + escapeHtml(zone.label) + '</strong> (' + escapeHtml(zone.checkedCount) + '/' + escapeHtml(zone.totalCount) + ')</p>');
+    parts.push('<ul class="handoff-readiness-items">');
+    for (const item of zone.items) {
+      parts.push(
+        '<li><span class="handoff-checkbox" aria-hidden="true"' +
+        (item.checked ? ' data-checked="true"' : '') +
+        '></span>' + escapeHtml(item.label) + '</li>'
+      );
+    }
+    parts.push('</ul>');
+    parts.push('</div>');
+  }
+  if (model.readiness.topSwaps.length > 0) {
+    parts.push('<p class="handoff-readiness-swaps"><strong>Top unaddressed swaps for today:</strong></p>');
+    parts.push('<ul class="handoff-readiness-swaps-list">');
+    for (const swap of model.readiness.topSwaps) {
+      parts.push('<li>' + escapeHtml(swap.zoneLabel) + ': ' + escapeHtml(swap.label) + '</li>');
+    }
+    parts.push('</ul>');
+  }
+  parts.push('<p class="handoff-readiness-notice">' + escapeHtml(model.readiness.notice) + '</p>');
   parts.push('</section>');
 
   // ML note

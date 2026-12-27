@@ -5,6 +5,7 @@ import {
   THEME_KEY,
   LARGE_TEXT_KEY,
   URGENT_ACK_KEY,
+  CHECKLIST_KEY,
   loadLog,
   saveLog,
   addEntry,
@@ -32,6 +33,7 @@ test('storage key names are namespaced', () => {
   assert.equal(THEME_KEY, 'oncowarmth-theme');
   assert.equal(LARGE_TEXT_KEY, 'oncowarmth-large-text');
   assert.equal(URGENT_ACK_KEY, 'oncowarmth-urgent-ack');
+  assert.equal(CHECKLIST_KEY, 'oncowarmth-readiness-checklist');
 });
 
 test('loadLog returns an empty array when nothing is stored', () => {
