@@ -240,6 +240,9 @@
       <ul id="log-list" class="log-list"></ul>
       <h3>Logged oral temperatures</h3>
       <div id="chart-log" class="chart-container"></div>
+      <h3>72-hour symptom and cold-exposure trend</h3>
+      <div id="trend-sparkline" class="chart-container trend-sparkline-container"></div>
+      <p class="notice" id="trend-sparkline-caption"></p>
       <h3>7-day cold-sensitivity and symptom pattern strip</h3>
       <div id="strip-7day" class="chart-container"></div>
       <p class="notice" id="strip-7day-caption"></p>
@@ -261,6 +264,11 @@
         <button type="button" id="handoff-download" class="btn">Download Handoff (.txt)</button>
         <button type="button" id="plan-copy" class="btn">Copy Plan Link</button>
       </div>
+      <div class="export-buttons">
+        <button type="button" id="visit-summary-csv" class="btn">Download Visit Summary (CSV, zero-PHI)</button>
+        <button type="button" id="visit-summary-json" class="btn">Download Visit Summary (JSON, zero-PHI)</button>
+      </div>
+      <p class="field-hint" id="visit-summary-note">Visit summary exports contain only timestamps, oral temperatures, structured symptoms, cold-exposure flags, regimen, cycle day, and checklist readiness count. They never contain names, free-text notes, or any private patient information.</p>
       <p class="field-hint" id="handoff-copy-status" hidden></p>
       <p class="notice" id="plan-link-note">Plan links contain only non-identifying scenario settings (regimen or preset, weather, cycle day, and view preferences). They never contain names, notes, log entries, or any private patient information.</p>
       <p class="field-hint" id="plan-copy-status" hidden></p>

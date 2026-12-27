@@ -91,10 +91,10 @@ test('package.json declares module type and zero dependencies', () => {
   assert.ok(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0);
 });
 
-test('service worker cache names use oncowarmth-v12 and prune older oncowarmth-* caches', () => {
+test('service worker cache names use oncowarmth-v13 and prune older oncowarmth-* caches', () => {
   const sw = readRoot('sw.js');
   assert.ok(sw.includes("const CACHE_SCOPE = 'oncowarmth-'"));
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v12-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v13-shell'"));
   assert.ok(sw.includes('key.startsWith(CACHE_SCOPE) && key !== CACHE_NAME'));
   assert.ok(sw.includes('caches.open(CACHE_NAME).then((cache) =>'));
 });
@@ -439,6 +439,77 @@ test('the .copied button state meets WCAG AA text and 1.4.11 border contrast in 
     const borderVsBg = contrast(toneLow, tintLow);
     assert.ok(borderVsBg >= 3.0, themeName + ' .copied border vs background ' + borderVsBg.toFixed(3) + ':1 below 3:1');
   }
+});
+
+// ---------- v13: 72-hour trend sparkline and zero-PHI visit summary ----------
+
+test('index.html offers the 72-hour trend sparkline container and caption', () => {
+  const index = readRoot('index.html');
+  assert.ok(index.includes('id="trend-sparkline"'));
+  assert.ok(index.includes('id="trend-sparkline-caption"'));
+  assert.ok(index.includes('72-hour symptom and cold-exposure trend'));
+});
+
+test('index.html offers the zero-PHI visit summary export buttons', () => {
+  const index = readRoot('index.html');
+  assert.ok(index.includes('id="visit-summary-csv"'));
+  assert.ok(index.includes('id="visit-summary-json"'));
+  assert.ok(index.includes('zero-PHI'));
+  assert.ok(index.includes('never contain names, free-text notes'));
+});
+
+test('service worker precaches the trend-sparkline and visit-export modules', () => {
+  const sw = readRoot('sw.js');
+  assert.ok(sw.includes("'./src/engine/trend-sparkline.js'"));
+  assert.ok(sw.includes("'./src/engine/visit-export.js'"));
+});
+
+test('app.js wires the trend sparkline renderer and visit summary exports', () => {
+  const app = readRoot('src/app.js');
+  assert.ok(app.includes('renderTrendSparkline'));
+  assert.ok(app.includes('buildTrendSparklineModel'));
+  assert.ok(app.includes('renderTrendSparklineDom'));
+  assert.ok(app.includes('buildTrendSparklineSummary'));
+  assert.ok(app.includes('buildTrendPrintLine'));
+  assert.ok(app.includes('buildVisitSummaryCsv'));
+  assert.ok(app.includes('buildVisitSummaryJson'));
+  assert.ok(app.includes("$('#visit-summary-csv')"));
+  assert.ok(app.includes("$('#visit-summary-json')"));
+});
+
+test('app.js fills the print area with a compact trend line for the call sheet', () => {
+  const app = readRoot('src/app.js');
+  assert.ok(app.includes('handoff-trend-print-line'));
+});
+
+test('trend-sparkline.js builds SVG with createElementNS and zero innerHTML', () => {
+  const src = readRoot('src/engine/trend-sparkline.js');
+  assert.ok(src.includes('createElementNS'));
+  assert.ok(!src.includes('innerHTML'));
+  assert.ok(!src.includes('http://'));
+  assert.ok(!src.includes('https://'));
+});
+
+test('visit-export.js never reads note or name fields into its output model', () => {
+  const src = readRoot('src/engine/visit-export.js');
+  assert.ok(!src.includes('entry.note'));
+  assert.ok(!src.includes('e.note'));
+});
+
+test('styles.css defines the trend sparkline and print trend line styles', () => {
+  const css = readRoot('styles.css');
+  assert.ok(css.includes('.trend-sparkline-container'));
+  assert.ok(css.includes('.trend-sparkline-svg'));
+  assert.ok(css.includes('.trend-sparkline-empty'));
+  assert.ok(css.includes('.handoff-trend-print-line'));
+});
+
+test('the print trend line uses nowrap and ellipsis to guarantee one printed line', () => {
+  const css = readRoot('styles.css');
+  const match = css.match(/\.handoff-trend-print-line\s*\{[^}]*\}/);
+  assert.ok(match, 'missing .handoff-trend-print-line rule');
+  assert.ok(match[0].includes('nowrap'), 'print trend line must use white-space: nowrap');
+  assert.ok(match[0].includes('ellipsis'), 'print trend line must use text-overflow: ellipsis');
 });
 
 // ---------- End-to-end determinism ----------

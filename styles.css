@@ -1266,6 +1266,25 @@ input[type='range'] {
   color: var(--ink-muted);
 }
 
+/* 72-hour trend sparkline */
+
+.trend-sparkline-container {
+  margin: 0.75rem 0 0;
+}
+
+.trend-sparkline-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  font-family: var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-sparkline-empty {
+  margin: 0.75rem 0 0;
+  color: var(--ink-muted);
+}
+
 .export-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -2227,5 +2246,20 @@ input[type='range'] {
     font-size: 8.5pt;
     color: #64525d;
     font-style: italic;
+  }
+
+  /* 72-hour trend print line: compact single line, never breaks the page */
+
+  #print-area .handoff-trend-print-line {
+    margin: 0.3rem 0 0;
+    padding: 0.2rem 0.5rem;
+    border-top: 1px solid #b9aab1;
+    font-size: 8.5pt;
+    line-height: 1.3;
+    color: #64525d;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    break-inside: avoid;
   }
 }

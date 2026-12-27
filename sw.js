@@ -1,9 +1,9 @@
 // OncoWarmth service worker. Scoped cache names use the "oncowarmth-" namespace;
-// active cache is "oncowarmth-v12-shell" and older "oncowarmth-*" caches are pruned on activate.
+// active cache is "oncowarmth-v13-shell" and older "oncowarmth-*" caches are pruned on activate.
 // The app shell is precached so the entire experience works offline after first load.
 
 const CACHE_SCOPE = 'oncowarmth-';
-const CACHE_NAME = 'oncowarmth-v12-shell';
+const CACHE_NAME = 'oncowarmth-v13-shell';
 
 const APP_SHELL = [
   './',
@@ -26,7 +26,9 @@ const APP_SHELL = [
   './src/engine/share-link.js',
   './src/engine/seven-day-strip.js',
   './src/engine/readiness-checklist.js',
-  './src/engine/cycle-timeline.js'
+  './src/engine/cycle-timeline.js',
+  './src/engine/trend-sparkline.js',
+  './src/engine/visit-export.js'
 ];
 
 self.addEventListener('install', (event) => {

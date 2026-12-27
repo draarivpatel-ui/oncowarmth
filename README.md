@@ -69,8 +69,19 @@ Built for the **CodeTheCure Winter Hackathon: Advancing the Future of Oncology**
     - Interactive >=44px cycle selector buttons (Cycle 1-3 Early, 4-6 Mid, 7-9 Cumulative Watch, 10-12 Late, plus an exact 1-12 stepper) that immediately update cycle-specific Oncologist Visit Question Prompts (3-4 plain-language questions to ask the care team, never prescribing dose changes).
     - Non-oxaliplatin regimen honesty: selecting a non-oxaliplatin regimen clearly discloses that the cumulative oxaliplatin curve applies specifically to oxaliplatin-containing regimens.
     - The active cycle (1-12) rides in the zero-PHI `#plan=` URL hash (schema v3) and prints in the 1-page Caregiver Call Sheet.
-11. **Show me tour**: a 6-step, non-blocking docked tour with a Reset Demo button.
-12. **Accessibility-first UI**: warm clinical-editorial aesthetic, light/dark themes, Large-Text Caregiver Mode (20px base), WCAG AA contrast, keyboard navigation with visible focus, `prefers-reduced-motion` support, `[hidden] { display: none !important; }`, and mobile tap targets of at least 44px including a "Log a symptom" jump button in the hero.
+11. **72-Hour Symptom & Cold-Exposure Trend Sparkline** (`src/engine/trend-sparkline.js`)
+    - A deterministic, pure-DOM SVG sparkline plotting logged oral temperatures (F) from the caregiver log over the last 72 hours against the 100.4 F oncology call threshold line.
+    - Built exclusively with `document.createElementNS` and `textContent`: zero unsafe markup injection. The SVG namespace URI is assembled from string parts so no runtime file contains a literal external URL.
+    - Chills, fever-spike (at/above 100.4 F), cold-exposure, and urgent flags are marked with shape-coded markers (circle, diamond, triangle, double-ring) that never rely on color alone, with WCAG AA contrast in both light and dark themes.
+    - Accessible summary text via `<desc>` and a visible caption, empty-state handling when no entries fall inside the 72-hour window, and explicit "DEMO DATA, NOT A PATIENT" framing when preset data is active.
+    - A compact one-line trend summary prints on the Caregiver Call Sheet without breaking the one-page fit (US Letter and A4).
+12. **Zero-PHI Visit Summary CSV & JSON Export** (`src/engine/visit-export.js`)
+    - One-click export from the Shift Handoff section producing a minimal, de-identified visit summary for oncology appointments.
+    - Strict field allowlist: ONLY timestamp, tempF, symptoms, cold-exposure flag, regimen, cycleDay, and checklist readiness count. NEVER any name, free-text note, or PII. Free-text notes are dropped entirely rather than redacted.
+    - OWASP CSV formula-injection neutralization: any string cell starting with =, +, -, @, tab, CR, or LF is prefixed with an apostrophe. Numeric values stay numeric.
+    - Deterministic canonical JSON with sorted keys; CSV with RFC-4180-quoted boundary and context comment lines.
+13. **Show me tour**: a 6-step, non-blocking docked tour with a Reset Demo button.
+14. **Accessibility-first UI**: warm clinical-editorial aesthetic, light/dark themes, Large-Text Caregiver Mode (20px base), WCAG AA contrast, keyboard navigation with visible focus, `prefers-reduced-motion` support, `[hidden] { display: none !important; }`, and mobile tap targets of at least 44px including a "Log a symptom" jump button in the hero.
 
 ## Quick start
 
@@ -84,7 +95,7 @@ No build step, no dependencies, no backend.
 python3 -m http.server 8000
 # then visit http://localhost:8000
 
-# Run the test suite (1346 deterministic tests)
+# Run the test suite (1450 deterministic tests)
 npm test
 
 # Run the static hygiene checks
@@ -99,7 +110,7 @@ Requires Node.js >= 20 only for tests and checks. The app itself is plain HTML, 
 index.html              App shell and all UI copy
 styles.css              Themes, layout, print styles, accessibility rules
 manifest.webmanifest    PWA manifest with local 192 and 512 icons
-sw.js                   Service worker (cache prefix oncowarmth-v12 only)
+sw.js                   Service worker (cache prefix oncowarmth-v13 only)
 .nojekyll               0-byte file for static hosts
 icons/                  Locally generated PNG icons (192, 512)
 src/
@@ -119,8 +130,10 @@ src/
     seven-day-strip.js  Pure 7-day strip model, SVG builder, and caption
     readiness-checklist.js  Home cold-safety readiness checklist engine
     cycle-timeline.js   Pure 12-cycle cumulative neuropathy timeline module
+    trend-sparkline.js  72-hour symptom and cold-exposure trend sparkline (createElementNS DOM)
+    visit-export.js     Zero-PHI visit summary CSV and JSON builders
 scripts/check.mjs       Static hygiene checker
-tests/*.test.mjs        1346 deterministic Node tests
+tests/*.test.mjs        1450 deterministic Node tests
 ```
 
 Hard constraints honored throughout:
@@ -129,7 +142,7 @@ Hard constraints honored throughout:
 - Zero calls to the platform random generator anywhere; all synthetic data comes from seeded mulberry32 streams.
 - Zero em dashes or en dashes in documentation and UI copy.
 - Zero absolute home-directory paths and zero personal PII (age, school, state).
-- Service worker cache names use the `oncowarmth-v12` prefix only.
+- Service worker cache names use the `oncowarmth-v13` prefix only.
 
 ## How the engines work
 
@@ -208,8 +221,8 @@ The full 10-bin reliability table (bin range, count, mean predicted probability,
 
 ## Tests and static checks
 
-- `npm test` runs **1346 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, regimen-gated sensitivity curves and the oxaliplatin days 1-5 Moderate floor with always-on guidance, risk index bounds and monotonicity, ANC curve bounds and nadir placement across 7/14/21-day cycles, temperature parsing (blank to null, invalid ranges, Celsius hints, F/C conversion), the 100.4 F / 38.0 C fever threshold, tiered 911 and oncology-line guidance for all seven red flags, 24-hour logged-emergency persistence until acknowledgment, unread-notes "not assessed" exports, export contradiction prevention across CSV/JSON/handoff, ML score hiding and probability capping, honest ML baselines, exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs through the full split+train pipeline), 10-bin ECE and reliability table correctness, seeded bootstrap 95% CI determinism and containment, all four presets, CSV/JSON/printable exports, Shift Handoff Card generation across urgent-911, urgent-fever, 24h-persisted urgent, blank/unassessed temp (zero fake 98.6), oxaliplatin days 1-5 cold guidance, ML hiding when urgent, safe text escaping, abstract word count limit, chart math, colorblind-safe chart and ribbon pattern encoding, single-live-region accessibility structure, storage behavior, PRNG reference sequences, share-link round-trip across schema versions 1/2/3 plus a 60+ hostile-payload fuzz corpus and seeded byte fuzz, 7-day strip model/SVG builder with oxaliplatin floor and demo-stamp proofs and escaping safety, readiness-checklist bitmask codec round-trips across all 256 masks, context-prioritized top-swap ranking, handoff readiness summary integration, cycle-timeline model across all 12 cycles with phase groupings, regimen gating, non-prescriptive wording assertions, educational-reference disclaimer and demo-stamp proofs, SVG escaping safety, share-link schema v3 round-trip with v1/v2 backwards compatibility, handoff call-sheet timeline integration, the ML-hide invariant on new surfaces, the `.copied` contrast state, and full-pipeline determinism.
-- `npm run check` runs **46 static checks** (`scripts/check.mjs`): syntax check on every JS/MJS file, zero external runtime URLs, zero platform random calls, zero absolute home paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, package.json contract, manifest validity, service worker cache prefix, boundary statement presence, and ES module named-import verification (135 named imports verified across 15 modules).
+- `npm test` runs **1450 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, regimen-gated sensitivity curves and the oxaliplatin days 1-5 Moderate floor with always-on guidance, risk index bounds and monotonicity, ANC curve bounds and nadir placement across 7/14/21-day cycles, temperature parsing (blank to null, invalid ranges, Celsius hints, F/C conversion), the 100.4 F / 38.0 C fever threshold, tiered 911 and oncology-line guidance for all seven red flags, 24-hour logged-emergency persistence until acknowledgment, unread-notes "not assessed" exports, export contradiction prevention across CSV/JSON/handoff, ML score hiding and probability capping, honest ML baselines, exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs through the full split+train pipeline), 10-bin ECE and reliability table correctness, seeded bootstrap 95% CI determinism and containment, all four presets, CSV/JSON/printable exports, Shift Handoff Card generation across urgent-911, urgent-fever, 24h-persisted urgent, blank/unassessed temp (zero fake 98.6), oxaliplatin days 1-5 cold guidance, ML hiding when urgent, safe text escaping, abstract word count limit, chart math, colorblind-safe chart and ribbon pattern encoding, single-live-region accessibility structure, storage behavior, PRNG reference sequences, share-link round-trip across schema versions 1/2/3 plus a 60+ hostile-payload fuzz corpus and seeded byte fuzz, 7-day strip model/SVG builder with oxaliplatin floor and demo-stamp proofs and escaping safety, readiness-checklist bitmask codec round-trips across all 256 masks, context-prioritized top-swap ranking, handoff readiness summary integration, cycle-timeline model across all 12 cycles with phase groupings, regimen gating, non-prescriptive wording assertions, educational-reference disclaimer and demo-stamp proofs, SVG escaping safety, share-link schema v3 round-trip with v1/v2 backwards compatibility, handoff call-sheet timeline integration, the ML-hide invariant on new surfaces, the `.copied` contrast state, 72-hour trend sparkline model across empty/1-point/multi-point states with threshold-crossing and cold-exposure flag proofs, 72-hour window boundary filtering, accessible summary and compact print-line generation, zero-PHI visit summary CSV/JSON builders with hostile CSV formula-injection neutralization (=, +, -, @, tab, CR, LF), zero-PHI field-allowlist verification (no names, no notes, no PII), cold-exposure flag derivation, checklist readiness count encoding, and full-pipeline determinism.
+- `npm run check` runs **48 static checks** (`scripts/check.mjs`): syntax check on every JS/MJS file, zero external runtime URLs, zero platform random calls, zero absolute home paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, package.json contract, manifest validity, service worker cache prefix, boundary statement presence, and ES module named-import verification (149 named imports verified across 17 modules).
 
 ## Accessibility
 

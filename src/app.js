@@ -74,6 +74,16 @@ import {
   CYCLE_MAX,
   TIMELINE_NOTICE
 } from './engine/cycle-timeline.js';
+import {
+  buildTrendSparklineModel,
+  renderTrendSparklineDom,
+  buildTrendSparklineSummary,
+  buildTrendPrintLine
+} from './engine/trend-sparkline.js';
+import {
+  buildVisitSummaryCsv,
+  buildVisitSummaryJson
+} from './engine/visit-export.js';
 import { buildLineChart, buildRiskGauge, buildCycleRibbon } from './charts.js';
 import {
   loadLog,
@@ -800,6 +810,36 @@ function renderCharts(inputs) {
   renderLogChart();
 }
 
+// ---------- 72-hour trend sparkline ----------
+
+// Renders the 72-Hour Symptom & Cold-Exposure Trend Sparkline into its
+// container using safe createElementNS DOM construction (zero innerHTML).
+// The container is fully replaced on each render: the old SVG is removed
+// and the new one appended, so no stale nodes accumulate.
+function renderTrendSparkline() {
+  const container = $('#trend-sparkline');
+  if (!container) {
+    return;
+  }
+  const model = buildTrendSparklineModel({
+    logEntries: state.log,
+    now: Date.now(),
+    demoData: isDemoData()
+  });
+  const size = chartSize(container, 22);
+  const node = renderTrendSparklineDom(model, {
+    width: size.width,
+    fontSize: size.fontSize,
+    title: '72-hour symptom and cold-exposure trend sparkline (logged oral temperatures against the 100.4 F oncology call threshold)'
+  });
+  container.textContent = '';
+  container.appendChild(node);
+  const caption = $('#trend-sparkline-caption');
+  if (caption) {
+    caption.textContent = buildTrendSparklineSummary(model);
+  }
+}
+
 function renderLogChart() {
   const container = $('#chart-log');
   if (!container) {
@@ -870,6 +910,7 @@ function renderLog() {
       .join('');
   }
   renderLogChart();
+  renderTrendSparkline();
 }
 
 function renderImpactHero(inputs) {
@@ -1194,6 +1235,7 @@ function renderAll() {
   renderMlScenario(inputs);
   renderCharts(inputs);
   renderSevenDayStrip();
+  renderTrendSparkline();
   renderReadiness();
   renderCycleTimeline();
   renderRiskStatus();
@@ -1390,6 +1432,40 @@ function handleExportJson() {
   downloadText('oncowarmth-report.json', buildJsonReport(currentExportState()), 'application/json;charset=utf-8');
 }
 
+// ---------- Zero-PHI Visit Summary exports ----------
+
+// Compile the zero-PHI visit summary context from live session state. Only
+// the allowlisted fields are included: regimen, cycleDay, checklist readiness
+// count, and per-entry timestamp/tempF/symptoms/coldExposureFlag. Names,
+// free-text notes, and all other PII are never read or exported.
+function currentVisitSummaryConfig() {
+  const inputs = state.inputs || readInputs();
+  return {
+    logEntries: state.log,
+    regimen: inputs.thermal.regimen,
+    cycleDay: inputs.thermal.cycleDay,
+    checklistMask: state.checklistMask,
+    demoData: isDemoData(),
+    generatedAt: new Date().toISOString()
+  };
+}
+
+function handleVisitSummaryCsv() {
+  downloadText(
+    'oncowarmth-visit-summary.csv',
+    buildVisitSummaryCsv(currentVisitSummaryConfig()),
+    'text/csv;charset=utf-8'
+  );
+}
+
+function handleVisitSummaryJson() {
+  downloadText(
+    'oncowarmth-visit-summary.json',
+    buildVisitSummaryJson(currentVisitSummaryConfig()),
+    'application/json;charset=utf-8'
+  );
+}
+
 // ---------- Shift Handoff Card ----------
 
 // Tracks which document the next print should produce: the clinic handoff
@@ -1453,6 +1529,23 @@ function fillHandoffPrintArea() {
   area.innerHTML = buildShiftHandoffHtml(currentHandoffState());
   for (const el of area.querySelectorAll('style, title, meta')) {
     el.remove();
+  }
+  // Compact one-line 72-hour trend summary appended to the print sheet.
+  // Styled to stay on a single printed line so the call sheet remains one
+  // page on US Letter and A4.
+  const trendModel = buildTrendSparklineModel({
+    logEntries: state.log,
+    now: Date.now(),
+    demoData: isDemoData()
+  });
+  const trendLine = document.createElement('p');
+  trendLine.className = 'handoff-trend-print-line';
+  trendLine.textContent = buildTrendPrintLine(trendModel);
+  const card = area.querySelector('.handoff-card');
+  if (card) {
+    card.appendChild(trendLine);
+  } else {
+    area.appendChild(trendLine);
   }
 }
 
@@ -1783,6 +1876,7 @@ function bindEvents() {
       renderCharts(state.inputs);
       renderSevenDayStrip();
       renderCycleTimeline();
+      renderTrendSparkline();
       savePreference(LARGE_TEXT_KEY, on ? 'on' : 'off');
     });
   }
@@ -1793,6 +1887,7 @@ function bindEvents() {
       renderCharts(state.inputs);
       renderSevenDayStrip();
       renderCycleTimeline();
+      renderTrendSparkline();
     }, 120);
   });
   // Printing from the browser menu gets the same document as the last
@@ -1854,6 +1949,14 @@ function bindEvents() {
   const jsonBtn = $('#export-json');
   if (jsonBtn) {
     jsonBtn.addEventListener('click', handleExportJson);
+  }
+  const visitCsvBtn = $('#visit-summary-csv');
+  if (visitCsvBtn) {
+    visitCsvBtn.addEventListener('click', handleVisitSummaryCsv);
+  }
+  const visitJsonBtn = $('#visit-summary-json');
+  if (visitJsonBtn) {
+    visitJsonBtn.addEventListener('click', handleVisitSummaryJson);
   }
   const handoffPrintBtn = $('#handoff-print');
   if (handoffPrintBtn) {
