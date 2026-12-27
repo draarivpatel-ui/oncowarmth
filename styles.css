@@ -1190,6 +1190,282 @@ input[type='range'] {
   color: var(--ink);
 }
 
+/* Shift Handoff Card: live preview panel */
+
+.handoff-preview {
+  margin: 1rem 0;
+}
+
+.handoff-card {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-small);
+  padding: 1.25rem;
+  background: var(--surface);
+}
+
+.handoff-title {
+  margin: 0 0 0.25rem;
+  font-size: 1.35rem;
+}
+
+.handoff-generated {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+  color: var(--ink-muted);
+}
+
+.handoff-demo-stamp {
+  margin: 0 0 0.75rem;
+}
+
+.handoff-demo-stamp strong {
+  display: inline-block;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--alert);
+  border-radius: 999px;
+  color: var(--text-high);
+  font-size: 0.8125rem;
+}
+
+/* Safety banner tiers */
+
+.handoff-safety {
+  margin: 0.75rem 0;
+  padding: 0.85rem 1.1rem;
+  border-radius: var(--radius-small);
+  border: 2px solid var(--rule-strong);
+}
+
+.handoff-safety-911 {
+  border-color: var(--alert);
+  background: var(--tint-high);
+}
+
+.handoff-safety-911 .handoff-safety-banner {
+  color: var(--text-high);
+}
+
+.handoff-safety-oncology {
+  border-color: var(--tone-elevated);
+  background: var(--tint-elevated);
+}
+
+.handoff-safety-oncology .handoff-safety-banner {
+  color: var(--text-elevated);
+}
+
+.handoff-safety-monitor {
+  border-color: var(--tone-moderate);
+  background: var(--tint-moderate);
+}
+
+.handoff-safety-monitor .handoff-safety-banner {
+  color: var(--text-moderate);
+}
+
+.handoff-safety-clear {
+  border-color: var(--tone-low);
+  background: var(--tint-low);
+}
+
+.handoff-safety-clear .handoff-safety-banner {
+  color: var(--text-low);
+}
+
+.handoff-safety-banner {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.1rem;
+  line-height: 1.3;
+}
+
+.handoff-safety-reasons,
+.handoff-safety-guidance,
+.handoff-safety-logged {
+  margin: 0.35rem 0 0;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.handoff-safety-logged {
+  font-weight: 600;
+}
+
+/* Handoff sections */
+
+.handoff-section {
+  margin-top: 1.1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--rule);
+}
+
+.handoff-section h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+}
+
+.handoff-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0;
+}
+
+.handoff-facts dt {
+  font-size: 0.875rem;
+  color: var(--ink-muted);
+}
+
+.handoff-facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.handoff-cold-callout {
+  margin-top: 0.75rem;
+  padding: 0.7rem 0.9rem;
+  border: 2px solid var(--tone-elevated);
+  border-radius: var(--radius-small);
+  background: var(--tint-elevated);
+}
+
+.handoff-cold-callout p {
+  margin: 0 0 0.35rem;
+  color: var(--text-elevated);
+  font-size: 0.9375rem;
+}
+
+.handoff-cold-callout ul {
+  margin: 0;
+  padding-left: 1.2rem;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.handoff-floor {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+  color: var(--ink-muted);
+}
+
+/* Handoff log table */
+
+.handoff-log-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.handoff-log-table th,
+.handoff-log-table td {
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.handoff-log-table th {
+  border-bottom-color: var(--rule-strong);
+  font-weight: 600;
+}
+
+.handoff-log-flagged td {
+  background: var(--tint-high);
+  color: var(--text-high);
+  font-weight: 600;
+}
+
+.handoff-unread {
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+}
+
+.handoff-empty {
+  margin: 0.5rem 0;
+  color: var(--ink-muted);
+  font-size: 0.9375rem;
+}
+
+.handoff-ml {
+  margin: 0.25rem 0;
+  font-size: 0.9375rem;
+}
+
+/* Questions checklist */
+
+.handoff-questions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.handoff-questions li {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 0.35rem 0;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.handoff-checkbox {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.15rem;
+  border: 2px solid var(--rule-strong);
+  border-radius: 4px;
+}
+
+/* Write-in lines */
+
+.handoff-writein {
+  margin: 0;
+}
+
+.handoff-writein > div {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.3rem 0;
+}
+
+.handoff-writein dt {
+  flex: none;
+  min-width: 10rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.handoff-writein-line {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-bottom: 1px solid var(--rule-strong);
+  min-height: 1.4rem;
+}
+
+/* Handoff footer */
+
+.handoff-footer {
+  margin-top: 1.1rem;
+  padding-top: 0.9rem;
+  border-top: 2px solid var(--rule-strong);
+}
+
+.handoff-boundary {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.handoff-threshold {
+  margin: 0.35rem 0 0;
+  font-size: 0.875rem;
+  color: var(--ink-muted);
+}
+
 #print-area {
   display: none;
 }
@@ -1455,5 +1731,175 @@ input[type='range'] {
     border: 3px solid #8f1534;
     color: #7d1234;
     font-weight: 700;
+  }
+
+  /* Shift Handoff Card print sheet: one high-contrast ink-friendly page. */
+
+  #print-area .handoff-card {
+    border: none;
+    padding: 0;
+    background: #ffffff;
+  }
+
+  #print-area .handoff-title {
+    margin: 0 0 0.3rem;
+    font-size: 1.5rem;
+    color: #511c39;
+  }
+
+  #print-area .handoff-generated {
+    margin: 0 0 0.5rem;
+    font-size: 9pt;
+    color: #64525d;
+  }
+
+  #print-area .handoff-demo-stamp strong {
+    border-color: #8f1534;
+    color: #7d1234;
+  }
+
+  #print-area .handoff-safety {
+    margin: 0.5rem 0;
+    padding: 0.5rem 0.75rem;
+    border: 2px solid #94828b;
+    border-radius: 0;
+    background: #ffffff;
+    break-inside: avoid;
+  }
+
+  #print-area .handoff-safety-911 {
+    border: 3px solid #8f1534;
+  }
+
+  #print-area .handoff-safety-911 .handoff-safety-banner {
+    color: #7d1234;
+  }
+
+  #print-area .handoff-safety-oncology {
+    border: 3px solid #c4582b;
+  }
+
+  #print-area .handoff-safety-oncology .handoff-safety-banner {
+    color: #86320f;
+  }
+
+  #print-area .handoff-safety-monitor {
+    border: 2px solid #c08a1e;
+  }
+
+  #print-area .handoff-safety-monitor .handoff-safety-banner {
+    color: #69460b;
+  }
+
+  #print-area .handoff-safety-clear {
+    border: 2px solid #2b807a;
+  }
+
+  #print-area .handoff-safety-clear .handoff-safety-banner {
+    color: #14524e;
+  }
+
+  #print-area .handoff-safety-banner {
+    font-size: 12pt;
+  }
+
+  #print-area .handoff-safety-reasons,
+  #print-area .handoff-safety-guidance,
+  #print-area .handoff-safety-logged {
+    font-size: 9.5pt;
+  }
+
+  #print-area .handoff-section {
+    margin-top: 0.6rem;
+    padding-top: 0.4rem;
+    border-top: 1px solid #b9aab1;
+    break-inside: avoid;
+  }
+
+  #print-area .handoff-section h3 {
+    margin: 0 0 0.25rem;
+    padding-bottom: 0.15rem;
+    border-bottom: 1px solid #94828b;
+    font-size: 11pt;
+    color: #511c39;
+    break-after: avoid;
+  }
+
+  #print-area .handoff-facts {
+    gap: 0.2rem 1rem;
+  }
+
+  #print-area .handoff-facts dt {
+    font-size: 9pt;
+    color: #64525d;
+  }
+
+  #print-area .handoff-facts dd {
+    font-size: 9.5pt;
+  }
+
+  #print-area .handoff-cold-callout {
+    margin-top: 0.4rem;
+    padding: 0.4rem 0.6rem;
+    border: 2px solid #c4582b;
+    border-radius: 0;
+    background: #ffffff;
+  }
+
+  #print-area .handoff-cold-callout p {
+    color: #86320f;
+    font-size: 9.5pt;
+  }
+
+  #print-area .handoff-cold-callout ul {
+    font-size: 9.5pt;
+  }
+
+  #print-area .handoff-log-table {
+    font-size: 9pt;
+  }
+
+  #print-area .handoff-log-table th,
+  #print-area .handoff-log-table td {
+    padding: 0.15rem 0.4rem;
+    border: 1px solid #b9aab1;
+  }
+
+  #print-area .handoff-log-flagged td {
+    background: #f5d9e0;
+    color: #7d1234;
+  }
+
+  #print-area .handoff-questions li {
+    padding: 0.15rem 0;
+    font-size: 9.5pt;
+  }
+
+  #print-area .handoff-checkbox {
+    border-color: #94828b;
+  }
+
+  #print-area .handoff-writein > div {
+    padding: 0.2rem 0;
+  }
+
+  #print-area .handoff-writein dt {
+    font-size: 9.5pt;
+  }
+
+  #print-area .handoff-writein-line {
+    border-bottom-color: #94828b;
+  }
+
+  #print-area .handoff-footer {
+    margin-top: 0.6rem;
+    padding-top: 0.4rem;
+    border-top: 2px solid #94828b;
+  }
+
+  #print-area .handoff-boundary,
+  #print-area .handoff-threshold {
+    font-size: 8.5pt;
+    color: #64525d;
   }
 }

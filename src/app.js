@@ -42,6 +42,11 @@ import {
   escapeHtml,
   DEMO_DATA_STAMP
 } from './engine/export.js';
+import {
+  buildShiftHandoffModel,
+  buildShiftHandoffText,
+  buildShiftHandoffHtml
+} from './engine/handoff.js';
 import { buildLineChart, buildRiskGauge, buildCycleRibbon } from './charts.js';
 import {
   loadLog,
@@ -966,6 +971,7 @@ function renderAll() {
   renderCharts(inputs);
   renderRiskStatus();
   renderTempHint(inputs);
+  renderHandoff();
 }
 
 // The single polite live region. It is rewritten only when the concise
@@ -1144,6 +1150,7 @@ function fillPrintArea() {
 }
 
 function handleExportPrint() {
+  printMode = 'clinic';
   fillPrintArea();
   window.print();
 }
@@ -1154,6 +1161,117 @@ function handleExportCsv() {
 
 function handleExportJson() {
   downloadText('oncowarmth-report.json', buildJsonReport(currentExportState()), 'application/json;charset=utf-8');
+}
+
+// ---------- Shift Handoff Card ----------
+
+// Tracks which document the next print should produce: the clinic handoff
+// summary or the Shift Handoff Card. The beforeprint listener respects it.
+let printMode = 'clinic';
+
+// Compute the current ML escalation probability for the handoff, or null
+// when the score must stay hidden (urgent or unassessed temperature).
+function currentMlProbability(inputs) {
+  if (!state.mlDemo || !state.neutropenia) {
+    return null;
+  }
+  const redFlags = state.neutropenia.redFlags;
+  if (redFlags.urgent || !redFlags.tempAssessed) {
+    return null;
+  }
+  const t = inputs.thermal;
+  const n = inputs.neutropenia;
+  const wcF = windChillF(t.tempF, t.windMph);
+  const anc = ancTrajectory(t.cycleDay, n.cycleLength);
+  const features = computeFeatures({
+    tempF: inputs.symptoms.tempF,
+    cycleDay: t.cycleDay,
+    windChillF: wcF,
+    crowdDensity: n.crowdDensity,
+    maskTier: n.maskTier,
+    anc
+  });
+  return predictProbability(state.mlDemo.model, features);
+}
+
+function currentHandoffState() {
+  const inputs = state.inputs || readInputs();
+  return {
+    generatedAt: new Date().toISOString(),
+    demoData: isDemoData(),
+    redFlags: state.neutropenia ? state.neutropenia.redFlags : null,
+    urgentState: state.urgentState,
+    thermalRisk: state.thermalRisk,
+    logEntries: state.log,
+    mlProbability: currentMlProbability(inputs)
+  };
+}
+
+function renderHandoff() {
+  const container = $('#handoff-preview');
+  if (!container) {
+    return;
+  }
+  container.innerHTML = buildShiftHandoffHtml(currentHandoffState());
+}
+
+function fillHandoffPrintArea() {
+  const area = $('#print-area');
+  if (!area) {
+    return;
+  }
+  area.innerHTML = buildShiftHandoffHtml(currentHandoffState());
+  for (const el of area.querySelectorAll('style, title, meta')) {
+    el.remove();
+  }
+}
+
+function handleHandoffPrint() {
+  printMode = 'handoff';
+  fillHandoffPrintArea();
+  window.print();
+}
+
+function handleHandoffCopy() {
+  const text = buildShiftHandoffText(currentHandoffState());
+  const status = $('#handoff-copy-status');
+  const done = () => {
+    if (status) {
+      status.textContent = 'Handoff text copied to the clipboard.';
+      status.hidden = false;
+    }
+  };
+  const fallback = () => {
+    // Clipboard API unavailable: select the preview text so the caregiver
+    // can copy manually. Never injects HTML.
+    const preview = $('#handoff-preview');
+    if (preview) {
+      const range = document.createRange();
+      range.selectNodeContents(preview);
+      const selection = window.getSelection();
+      if (selection) {
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+    }
+    if (status) {
+      status.textContent = 'Clipboard unavailable. The handoff text is selected; press Ctrl+C or Cmd+C to copy.';
+      status.hidden = false;
+    }
+  };
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(text).then(done).catch(fallback);
+  } else {
+    fallback();
+  }
+}
+
+function handleHandoffDownload() {
+  downloadText(
+    'oncowarmth-shift-handoff.txt',
+    buildShiftHandoffText(currentHandoffState()),
+    'text/plain;charset=utf-8'
+  );
 }
 
 // ---------- Show me tour ----------
@@ -1295,8 +1413,15 @@ function bindEvents() {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => renderCharts(state.inputs), 120);
   });
-  // Printing from the browser menu gets the same handoff summary as the button.
-  window.addEventListener('beforeprint', fillPrintArea);
+  // Printing from the browser menu gets the same document as the last
+  // print button pressed: the clinic handoff or the Shift Handoff Card.
+  window.addEventListener('beforeprint', () => {
+    if (printMode === 'handoff') {
+      fillHandoffPrintArea();
+    } else {
+      fillPrintArea();
+    }
+  });
   const logForm = $('#log-form');
   if (logForm) {
     logForm.addEventListener('submit', handleLogSubmit);
@@ -1347,6 +1472,18 @@ function bindEvents() {
   const jsonBtn = $('#export-json');
   if (jsonBtn) {
     jsonBtn.addEventListener('click', handleExportJson);
+  }
+  const handoffPrintBtn = $('#handoff-print');
+  if (handoffPrintBtn) {
+    handoffPrintBtn.addEventListener('click', handleHandoffPrint);
+  }
+  const handoffCopyBtn = $('#handoff-copy');
+  if (handoffCopyBtn) {
+    handoffCopyBtn.addEventListener('click', handleHandoffCopy);
+  }
+  const handoffDownloadBtn = $('#handoff-download');
+  if (handoffDownloadBtn) {
+    handoffDownloadBtn.addEventListener('click', handleHandoffDownload);
   }
   const demoStart = $('#demo-start');
   if (demoStart) {
