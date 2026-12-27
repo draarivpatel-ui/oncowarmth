@@ -6,7 +6,7 @@ Built for the **CodeTheCure Winter Hackathon: Advancing the Future of Oncology**
 
 **Live demo:** https://aariv.xyz/oncowarmth/
 **Repository:** https://github.com/draarivpatel-ui/oncowarmth
-**Demo video:** https://youtu.be/2Zu-pgc82-s
+**Demo video:** https://youtu.be/5BP2ecMrh1E
 
 > **Educational use only.** OncoWarmth is an educational self-tracking and winter-comfort planning companion. It is **not a medical device**, not a diagnostic tool, and **never replaces your oncology care team**. The ANC timeline is an illustrative textbook trajectory, not a lab measurement. The ML model is a synthetic educational demonstration trained on seeded fake data. Always contact your care team with medical questions or concerns.
 
