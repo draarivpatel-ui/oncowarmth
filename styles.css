@@ -1328,6 +1328,111 @@ input[type='range'] {
   color: var(--ink);
 }
 
+/* Cumulative Neuropathy Timeline (Cycles 1-12) */
+
+.cycle-timeline-disclosure {
+  margin: 0.75rem 0;
+  padding: 0.7rem 1rem;
+  border: 2px solid var(--tone-moderate);
+  border-radius: var(--radius-small);
+  background: var(--tint-moderate);
+  color: var(--text-moderate);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.cycle-phase-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+
+.cycle-phase-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.cycle-phase-btn:hover {
+  border-color: var(--plum);
+  background: var(--plum-tint);
+}
+
+.cycle-phase-btn[aria-pressed='true'] {
+  border-color: var(--plum);
+  background: var(--plum-fill);
+  color: var(--on-plum);
+  font-weight: 600;
+}
+
+.cycle-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.75rem 0;
+}
+
+.cycle-step-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.cycle-step-btn:hover {
+  border-color: var(--plum);
+  background: var(--plum-tint);
+}
+
+.cycle-step-btn[aria-pressed='true'] {
+  border-color: var(--plum);
+  background: var(--plum-fill);
+  color: var(--on-plum);
+}
+
+.cycle-timeline-questions {
+  margin: 1rem 0 0;
+  padding: 0.9rem 1.1rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-small);
+  background: var(--sunken);
+}
+
+.cycle-timeline-questions h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+}
+
+.cycle-timeline-questions ul {
+  margin: 0;
+  padding-left: 1.2rem;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.cycle-timeline-questions li {
+  margin: 0.3rem 0;
+}
+
 /* Shift Handoff Card: live preview panel */
 
 .handoff-preview {
@@ -2084,5 +2189,43 @@ input[type='range'] {
     margin: 0.3rem 0 0;
     font-size: 8.5pt;
     color: #64525d;
+  }
+
+  /* Cycle timeline print styles */
+
+  #print-area .handoff-timeline-active {
+    margin: 0.2rem 0;
+    font-size: 9.5pt;
+  }
+
+  #print-area .handoff-timeline-disclosure {
+    margin: 0.3rem 0;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid #c08a1e;
+    font-size: 9pt;
+    color: #69460b;
+  }
+
+  #print-area .handoff-timeline-questions-label {
+    margin: 0.3rem 0 0.1rem;
+    font-size: 9.5pt;
+  }
+
+  #print-area .handoff-timeline-questions {
+    margin: 0;
+    padding-left: 1.2rem;
+    font-size: 9pt;
+    line-height: 1.4;
+  }
+
+  #print-area .handoff-timeline-questions li {
+    padding: 0.1rem 0;
+  }
+
+  #print-area .handoff-timeline-disclaimer {
+    margin: 0.3rem 0 0;
+    font-size: 8.5pt;
+    color: #64525d;
+    font-style: italic;
   }
 }

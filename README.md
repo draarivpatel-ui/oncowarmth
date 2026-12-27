@@ -57,11 +57,20 @@ Built for the **CodeTheCure Winter Hackathon: Advancing the Future of Oncology**
    - Highlights the oxaliplatin days 1-5 acute window and marks the Moderate floor honestly with a dashed indicator whenever it is actually applied; non-oxaliplatin regimens never show the floor.
    - Aligns logged symptoms to days by recency (newest on the current cycle day) and preserves the "DEMO DATA, NOT A PATIENT" stamp on preset data. All dynamic SVG text is HTML-escaped and the text caption is assigned via `textContent`.
 8. **Shareable Caregiver Plan Links** (`src/engine/share-link.js`)
-   - Zero-backend `#plan=` URL hash links that encode only non-identifying scenario settings (regimen or preset, cold-weather exposure parameters, and handoff view preferences) with a Copy Plan Link button and a WCAG AA `.copied` confirmation state.
+   - Zero-backend `#plan=` URL hash links that encode only non-identifying scenario settings (regimen or preset, cold-weather exposure parameters, readiness checklist bitmask, active timeline cycle, and handoff view preferences) with a Copy Plan Link button and a WCAG AA `.copied` confirmation state.
    - Links never contain names, notes, log entries, ML scores, or any private patient information, and the UI states this next to the button.
-   - Decoding is strictly validated and fuzzed against 40+ hostile and malformed payloads, so bad links fall back safely to the default scenario with zero console errors.
-9. **Show me tour**: a 6-step, non-blocking docked tour with a Reset Demo button.
-10. **Accessibility-first UI**: warm clinical-editorial aesthetic, light/dark themes, Large-Text Caregiver Mode (20px base), WCAG AA contrast, keyboard navigation with visible focus, `prefers-reduced-motion` support, `[hidden] { display: none !important; }`, and mobile tap targets of at least 44px including a "Log a symptom" jump button in the hero.
+   - Decoding is strictly validated and fuzzed against 60+ hostile and malformed payloads across schema versions 1, 2, and 3, so bad links fall back safely to the default scenario with zero console errors. Version 1 and 2 links remain fully backwards compatible.
+9. **Home Cold-Safety Readiness Checklist** (`src/engine/readiness-checklist.js`)
+   - A compact, practical, non-diagnostic prevention checklist covering the four real cold-neuropathy hazard zones for oxaliplatin patients: Kitchen/Fridge, Morning Commute/Car, Bathroom/Handwashing, and Evening Sleep/Warming. Each zone carries two yes/no readiness items (8 total, one byte of bitmask).
+   - Computes an instant readiness badge (for example "6/8 ready") and highlights the top unaddressed cold-contact swaps tailored to today's active temperature and regimen context. State persists locally and rides along in the plan link as a non-PHI boolean bitmask.
+10. **Interactive Multi-Cycle Oxaliplatin Cumulative Neuropathy & Infusion-Prep Timeline** (`src/engine/cycle-timeline.js`)
+    - A pure deterministic 12-cycle planning module distinguishing the two phases of oxaliplatin neurotoxicity patients often confuse: acute cold-triggered neurotoxicity peaking Days 1-5 after each infusion, and cumulative sensory peripheral neuropathy (tingling/numbness persisting between cycles) that rises sharply past Cycles 6-8 per N08CB / ASCO literature.
+    - Pure-DOM SVG Cycle 1-12 curve plotting the acute Days 1-5 trigger window against cumulative persistent-symptom awareness, stamped "Educational reference curve, not a personal clinical prediction" and "DEMO DATA, NOT A PATIENT" on preset data.
+    - Interactive >=44px cycle selector buttons (Cycle 1-3 Early, 4-6 Mid, 7-9 Cumulative Watch, 10-12 Late, plus an exact 1-12 stepper) that immediately update cycle-specific Oncologist Visit Question Prompts (3-4 plain-language questions to ask the care team, never prescribing dose changes).
+    - Non-oxaliplatin regimen honesty: selecting a non-oxaliplatin regimen clearly discloses that the cumulative oxaliplatin curve applies specifically to oxaliplatin-containing regimens.
+    - The active cycle (1-12) rides in the zero-PHI `#plan=` URL hash (schema v3) and prints in the 1-page Caregiver Call Sheet.
+11. **Show me tour**: a 6-step, non-blocking docked tour with a Reset Demo button.
+12. **Accessibility-first UI**: warm clinical-editorial aesthetic, light/dark themes, Large-Text Caregiver Mode (20px base), WCAG AA contrast, keyboard navigation with visible focus, `prefers-reduced-motion` support, `[hidden] { display: none !important; }`, and mobile tap targets of at least 44px including a "Log a symptom" jump button in the hero.
 
 ## Quick start
 
@@ -75,7 +84,7 @@ No build step, no dependencies, no backend.
 python3 -m http.server 8000
 # then visit http://localhost:8000
 
-# Run the test suite (1280 deterministic tests)
+# Run the test suite (1346 deterministic tests)
 npm test
 
 # Run the static hygiene checks
@@ -90,7 +99,7 @@ Requires Node.js >= 20 only for tests and checks. The app itself is plain HTML, 
 index.html              App shell and all UI copy
 styles.css              Themes, layout, print styles, accessibility rules
 manifest.webmanifest    PWA manifest with local 192 and 512 icons
-sw.js                   Service worker (cache prefix oncowarmth-v11 only)
+sw.js                   Service worker (cache prefix oncowarmth-v12 only)
 .nojekyll               0-byte file for static hosts
 icons/                  Locally generated PNG icons (192, 512)
 src/
@@ -106,11 +115,12 @@ src/
     presets.js          Four curated personas
     export.js           CSV, canonical JSON, printable handoff builders
     handoff.js          Shift Handoff Card model, text, and HTML builders
-    share-link.js       Strict #plan= share-link codec (non-identifying only)
+    share-link.js       Strict #plan= share-link codec (non-identifying only, schema v3)
     seven-day-strip.js  Pure 7-day strip model, SVG builder, and caption
     readiness-checklist.js  Home cold-safety readiness checklist engine
+    cycle-timeline.js   Pure 12-cycle cumulative neuropathy timeline module
 scripts/check.mjs       Static hygiene checker
-tests/*.test.mjs        1280 deterministic Node tests
+tests/*.test.mjs        1346 deterministic Node tests
 ```
 
 Hard constraints honored throughout:
@@ -119,7 +129,7 @@ Hard constraints honored throughout:
 - Zero calls to the platform random generator anywhere; all synthetic data comes from seeded mulberry32 streams.
 - Zero em dashes or en dashes in documentation and UI copy.
 - Zero absolute home-directory paths and zero personal PII (age, school, state).
-- Service worker cache names use the `oncowarmth-v11` prefix only.
+- Service worker cache names use the `oncowarmth-v12` prefix only.
 
 ## How the engines work
 
@@ -147,7 +157,9 @@ Hard constraints honored throughout:
 
 **Shift Handoff Card.** The Shift Handoff Card compiles live session state into a scan-friendly caregiver and ER handoff summary. The top safety banner mirrors the active tier: 911-tier flags (breathing trouble, confusion, chest pain, bleeding) produce the emergency banner, fever or chills produce the oncology-line banner with the fever-reducer warning, an unassessed temperature produces a Monitor-tier notice, and an unacknowledged 24-hour logged emergency stays visible regardless of later normal readings. The regimen section shows the active regimen and cycle day with an oxaliplatin days 1-5 cold-avoidance callout. The last-24h log shows timestamps, F and C conversions, and flagged readings; a blank temperature reads "No temperature recorded", never an invented value. A questions checklist and blank write-in lines (clinic phone, pharmacist, shift notes) are included with zero personal data prefilled. The card renders in a live preview panel, prints as a clean one-page call card via `window.print()` with `@media print` styling, and exports as safe plain text for copy or download. The ML numeric score is hidden when urgent or unassessed, and the educational planning disclaimer prints at the footer.
 
-**Shareable plan links.** A plan link encodes only non-identifying scenario settings into the `#plan=` URL hash: the selected regimen or curated preset, the cold-weather exposure parameters (air temperature, wind, cycle day, cycle count, outdoor exposure minutes, contact exposures), and handoff view preferences (theme and large-text caregiver mode). The wire format is a versioned `key=value` pair string with strict per-field validation against the planner form's own ranges. Decoding never throws: any malformed, duplicated, out-of-range, wrong-typed, or hostile payload (fuzzed against 40+ cases including XSS, prototype-pollution, and PHI-injection attempts) returns a safe failure and the app falls back to the default scenario with zero console errors. Links never carry names, notes, log entries, or ML scores.
+**Shareable plan links.** A plan link encodes only non-identifying scenario settings into the `#plan=` URL hash: the selected regimen or curated preset, the cold-weather exposure parameters (air temperature, wind, cycle day, cycle count, outdoor exposure minutes, contact exposures), the readiness checklist bitmask, the active timeline cycle (1-12), and handoff view preferences (theme and large-text caregiver mode). The wire format is a versioned `key=value` pair string (schema v3) with strict per-field validation against the planner form's own ranges. Decoding never throws: any malformed, duplicated, out-of-range, wrong-typed, or hostile payload (fuzzed against 60+ cases across schema versions 1, 2, and 3, including XSS, prototype-pollution, and PHI-injection attempts) returns a safe failure and the app falls back to the default scenario with zero console errors. Version 1 and 2 links remain fully backwards compatible: v2 payloads decode with a default timeline cycle derived from cycleCount, and v1 payloads decode with checklistMask 0 and the same default cycle. Links never carry names, notes, log entries, or ML scores.
+
+**Cumulative neuropathy timeline.** The 12-cycle timeline module (`src/engine/cycle-timeline.js`) is a pure deterministic planning aid that distinguishes the two phases of oxaliplatin neurotoxicity: acute cold-triggered neurotoxicity (peaking Days 1-5 after each infusion, modeled on the same `acuteSensitivity`/`baselineSensitivity` curves as the Thermal Trigger Risk Index) and cumulative sensory peripheral neuropathy (persistent between-cycle tingling/numbness modeled as an educational reference sigmoid centered near cycle 7-8, reflecting the published pattern that symptoms rise sharply past Cycles 6-8). The SVG curve plots both trajectories across Cycles 1-12, stamped "Educational reference curve, not a personal clinical prediction" and "DEMO DATA, NOT A PATIENT" on preset data. Interactive >=44px phase buttons (Cycle 1-3 Early, 4-6 Mid, 7-9 Cumulative Watch, 10-12 Late) and an exact 1-12 stepper update cycle-specific Oncologist Visit Question Prompts: 3-4 plain-language questions to ask the care team, phrased strictly as questions and never prescribing dose changes or dose delays. Selecting a non-oxaliplatin regimen surfaces an explicit disclosure that the cumulative oxaliplatin curve applies specifically to oxaliplatin-containing regimens. The active cycle rides in the `#plan=` hash (schema v3 key `y`) and prints in the Caregiver Call Sheet.
 
 **7-day pattern strip.** The strip computes an honest 7-day model from the live scenario and caregiver log. Each of 7 consecutive cycle-day columns shows the post-infusion day marker (with the oxaliplatin days 1-5 acute window highlighted), the Thermal Trigger Risk Index bar for that day under the current weather colored by severity band, a dashed Moderate-floor marker whenever the oxaliplatin floor is actually applied, the cold-sensitivity percentage, the planned ambient temperature, and a symptom dot for any log entry aligned by recency (newest on the current cycle day). Preset data carries the "DEMO DATA, NOT A PATIENT" stamp. The model and SVG builder are pure functions; all dynamic SVG text is HTML-escaped and the text caption is assigned via `textContent`.
 
@@ -196,8 +208,8 @@ The full 10-bin reliability table (bin range, count, mean predicted probability,
 
 ## Tests and static checks
 
-- `npm test` runs **1280 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, regimen-gated sensitivity curves and the oxaliplatin days 1-5 Moderate floor with always-on guidance, risk index bounds and monotonicity, ANC curve bounds and nadir placement across 7/14/21-day cycles, temperature parsing (blank to null, invalid ranges, Celsius hints, F/C conversion), the 100.4 F / 38.0 C fever threshold, tiered 911 and oncology-line guidance for all seven red flags, 24-hour logged-emergency persistence until acknowledgment, unread-notes "not assessed" exports, export contradiction prevention across CSV/JSON/handoff, ML score hiding and probability capping, honest ML baselines, exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs through the full split+train pipeline), 10-bin ECE and reliability table correctness, seeded bootstrap 95% CI determinism and containment, all four presets, CSV/JSON/printable exports, Shift Handoff Card generation across urgent-911, urgent-fever, 24h-persisted urgent, blank/unassessed temp (zero fake 98.6), oxaliplatin days 1-5 cold guidance, ML hiding when urgent, safe text escaping, abstract word count limit, chart math, colorblind-safe chart and ribbon pattern encoding, single-live-region accessibility structure, storage behavior, PRNG reference sequences, share-link round-trip plus a 40+ hostile-payload fuzz corpus and seeded byte fuzz, 7-day strip model/SVG builder with oxaliplatin floor and demo-stamp proofs and escaping safety, readiness-checklist bitmask codec round-trips across all 256 masks, context-prioritized top-swap ranking, handoff readiness summary integration, the ML-hide invariant on new surfaces, the `.copied` contrast state, and full-pipeline determinism.
-- `npm run check` runs **45 static checks** (`scripts/check.mjs`): syntax check on every JS/MJS file, zero external runtime URLs, zero platform random calls, zero absolute home paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, package.json contract, manifest validity, service worker cache prefix, boundary statement presence, and ES module named-import verification (115 named imports verified across 14 modules).
+- `npm test` runs **1346 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, regimen-gated sensitivity curves and the oxaliplatin days 1-5 Moderate floor with always-on guidance, risk index bounds and monotonicity, ANC curve bounds and nadir placement across 7/14/21-day cycles, temperature parsing (blank to null, invalid ranges, Celsius hints, F/C conversion), the 100.4 F / 38.0 C fever threshold, tiered 911 and oncology-line guidance for all seven red flags, 24-hour logged-emergency persistence until acknowledgment, unread-notes "not assessed" exports, export contradiction prevention across CSV/JSON/handoff, ML score hiding and probability capping, honest ML baselines, exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs through the full split+train pipeline), 10-bin ECE and reliability table correctness, seeded bootstrap 95% CI determinism and containment, all four presets, CSV/JSON/printable exports, Shift Handoff Card generation across urgent-911, urgent-fever, 24h-persisted urgent, blank/unassessed temp (zero fake 98.6), oxaliplatin days 1-5 cold guidance, ML hiding when urgent, safe text escaping, abstract word count limit, chart math, colorblind-safe chart and ribbon pattern encoding, single-live-region accessibility structure, storage behavior, PRNG reference sequences, share-link round-trip across schema versions 1/2/3 plus a 60+ hostile-payload fuzz corpus and seeded byte fuzz, 7-day strip model/SVG builder with oxaliplatin floor and demo-stamp proofs and escaping safety, readiness-checklist bitmask codec round-trips across all 256 masks, context-prioritized top-swap ranking, handoff readiness summary integration, cycle-timeline model across all 12 cycles with phase groupings, regimen gating, non-prescriptive wording assertions, educational-reference disclaimer and demo-stamp proofs, SVG escaping safety, share-link schema v3 round-trip with v1/v2 backwards compatibility, handoff call-sheet timeline integration, the ML-hide invariant on new surfaces, the `.copied` contrast state, and full-pipeline determinism.
+- `npm run check` runs **46 static checks** (`scripts/check.mjs`): syntax check on every JS/MJS file, zero external runtime URLs, zero platform random calls, zero absolute home paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, package.json contract, manifest validity, service worker cache prefix, boundary statement presence, and ES module named-import verification (135 named imports verified across 15 modules).
 
 ## Accessibility
 

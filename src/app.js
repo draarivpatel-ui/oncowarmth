@@ -64,6 +64,16 @@ import {
   CHECKLIST_ITEMS,
   CHECKLIST_NOTICE
 } from './engine/readiness-checklist.js';
+import {
+  buildCycleTimelineModel,
+  buildCycleTimelineSvg,
+  buildCycleTimelineCaption,
+  clampCycle,
+  CYCLE_PHASES,
+  CYCLE_MIN,
+  CYCLE_MAX,
+  TIMELINE_NOTICE
+} from './engine/cycle-timeline.js';
 import { buildLineChart, buildRiskGauge, buildCycleRibbon } from './charts.js';
 import {
   loadLog,
@@ -74,7 +84,8 @@ import {
   THEME_KEY,
   LARGE_TEXT_KEY,
   URGENT_ACK_KEY,
-  CHECKLIST_KEY
+  CHECKLIST_KEY,
+  TIMELINE_CYCLE_KEY
 } from './storage.js';
 
 const state = {
@@ -88,6 +99,7 @@ const state = {
   mlDemo: null,
   log: [],
   checklistMask: 0,
+  timelineCycle: 1,
   demoStep: -1,
   freshPreset: false
 };
@@ -1055,6 +1067,108 @@ function handleChecklistChange(event) {
   renderHandoff();
 }
 
+// ---------- Cumulative Neuropathy Timeline (Cycles 1-12) ----------
+
+function renderCycleTimeline() {
+  const inputs = state.inputs || readInputs();
+  const model = buildCycleTimelineModel({
+    activeCycle: state.timelineCycle,
+    regimen: inputs.thermal.regimen,
+    demoData: isDemoData()
+  });
+
+  const notice = $('#cycle-timeline-notice');
+  if (notice) {
+    notice.textContent = TIMELINE_NOTICE;
+  }
+
+  const disclosure = $('#cycle-timeline-disclosure');
+  if (disclosure) {
+    if (model.nonOxaliplatinDisclosure) {
+      disclosure.textContent = model.nonOxaliplatinDisclosure;
+      disclosure.hidden = false;
+    } else {
+      disclosure.textContent = '';
+      disclosure.hidden = true;
+    }
+  }
+
+  // Phase buttons (Cycle 1-3 Early, 4-6 Mid, 7-9 Cumulative Watch, 10-12 Late).
+  const phaseContainer = $('#cycle-phase-buttons');
+  if (phaseContainer) {
+    phaseContainer.innerHTML = '';
+    for (const phase of CYCLE_PHASES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cycle-phase-btn';
+      btn.id = 'cycle-phase-' + phase.id;
+      btn.textContent = phase.label;
+      const isActive = state.timelineCycle >= phase.min && state.timelineCycle <= phase.max;
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      btn.addEventListener('click', () => {
+        state.timelineCycle = phase.min;
+        savePreference(TIMELINE_CYCLE_KEY, String(state.timelineCycle));
+        renderCycleTimeline();
+        renderHandoff();
+      });
+      phaseContainer.appendChild(btn);
+    }
+  }
+
+  // Exact cycle stepper (1..12).
+  const stepperContainer = $('#cycle-stepper');
+  if (stepperContainer) {
+    stepperContainer.innerHTML = '';
+    for (let c = CYCLE_MIN; c <= CYCLE_MAX; c++) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cycle-step-btn';
+      btn.id = 'cycle-step-' + c;
+      btn.textContent = String(c);
+      btn.setAttribute('aria-pressed', c === state.timelineCycle ? 'true' : 'false');
+      btn.setAttribute('aria-label', 'Cycle ' + c);
+      btn.addEventListener('click', () => {
+        state.timelineCycle = c;
+        savePreference(TIMELINE_CYCLE_KEY, String(state.timelineCycle));
+        renderCycleTimeline();
+        renderHandoff();
+      });
+      stepperContainer.appendChild(btn);
+    }
+  }
+
+  // SVG curve.
+  const chartContainer = $('#cycle-timeline-chart');
+  if (chartContainer) {
+    const size = chartSize(chartContainer, 26);
+    chartContainer.innerHTML = buildCycleTimelineSvg(model, {
+      width: size.width,
+      fontSize: size.fontSize,
+      title: 'Cycle 1-12 cumulative neuropathy and acute cold-window curve (educational reference, not a personal clinical prediction)'
+    });
+  }
+
+  const caption = $('#cycle-timeline-caption');
+  if (caption) {
+    caption.textContent = buildCycleTimelineCaption(model);
+  }
+
+  // Visit question prompts.
+  const questionsContainer = $('#cycle-timeline-questions');
+  if (questionsContainer) {
+    const items = model.questions.map((q) => '<li>' + escapeHtml(q) + '</li>').join('');
+    questionsContainer.innerHTML =
+      '<h3>Questions to ask at your next oncology visit (Cycle ' + escapeHtml(model.activeCycle) + ')</h3>' +
+      '<ul>' + items + '</ul>';
+  }
+}
+
+function applyTimelineCycle(cycle) {
+  state.timelineCycle = clampCycle(cycle);
+  savePreference(TIMELINE_CYCLE_KEY, String(state.timelineCycle));
+  renderCycleTimeline();
+}
+
 function applyChecklistMask(mask) {
   state.checklistMask = Number.isInteger(mask) ? Math.min(255, Math.max(0, mask)) : 0;
   savePreference(CHECKLIST_KEY, String(state.checklistMask));
@@ -1081,6 +1195,7 @@ function renderAll() {
   renderCharts(inputs);
   renderSevenDayStrip();
   renderReadiness();
+  renderCycleTimeline();
   renderRiskStatus();
   renderTempHint(inputs);
   renderHandoff();
@@ -1317,6 +1432,7 @@ function currentHandoffState() {
     thermalRisk: state.thermalRisk,
     logEntries: state.log,
     checklistMask: state.checklistMask,
+    timelineCycle: state.timelineCycle,
     mlProbability: currentMlProbability(inputs)
   };
 }
@@ -1407,6 +1523,7 @@ function currentPlan() {
     exposureMinutes: t.exposureMinutes,
     contacts: t.contacts,
     checklistMask: state.checklistMask,
+    timelineCycle: state.timelineCycle,
     largeText: document.documentElement.classList.contains('large-text'),
     theme: document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'
   };
@@ -1471,6 +1588,7 @@ function applyCustomPlan(plan) {
   setFormChecked('#contact-baremetal', plan.contacts.bareMetal);
   setFormChecked('#contact-coldair', plan.contacts.coldAirInhalation);
   applyChecklistMask(plan.checklistMask);
+  applyTimelineCycle(plan.timelineCycle);
   updatePersonaUi();
   renderAll();
 }
@@ -1495,6 +1613,7 @@ function applyPlanFromHash() {
   if (plan.presetId) {
     applyPreset(plan.presetId);
     applyChecklistMask(plan.checklistMask);
+    applyTimelineCycle(plan.timelineCycle);
   } else {
     applyCustomPlan(plan);
   }
@@ -1663,6 +1782,7 @@ function bindEvents() {
       applyLargeText(on);
       renderCharts(state.inputs);
       renderSevenDayStrip();
+      renderCycleTimeline();
       savePreference(LARGE_TEXT_KEY, on ? 'on' : 'off');
     });
   }
@@ -1672,6 +1792,7 @@ function bindEvents() {
     resizeTimer = setTimeout(() => {
       renderCharts(state.inputs);
       renderSevenDayStrip();
+      renderCycleTimeline();
     }, 120);
   });
   // Printing from the browser menu gets the same document as the last
@@ -1796,6 +1917,8 @@ function init() {
   state.urgentAckAt = loadPreference(URGENT_ACK_KEY);
   const savedChecklist = loadPreference(CHECKLIST_KEY);
   state.checklistMask = savedChecklist !== null ? Number(savedChecklist) || 0 : 0;
+  const savedTimelineCycle = loadPreference(TIMELINE_CYCLE_KEY);
+  state.timelineCycle = savedTimelineCycle !== null ? clampCycle(Number(savedTimelineCycle)) : 1;
   applyPreset(DEFAULT_PRESET_ID);
   // A valid #plan= link overrides the default scenario and view preferences;
   // hostile or malformed links fall back to the default silently.

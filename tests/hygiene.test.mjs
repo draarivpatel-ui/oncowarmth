@@ -91,10 +91,10 @@ test('package.json declares module type and zero dependencies', () => {
   assert.ok(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0);
 });
 
-test('service worker cache names use oncowarmth-v11 and prune older oncowarmth-* caches', () => {
+test('service worker cache names use oncowarmth-v12 and prune older oncowarmth-* caches', () => {
   const sw = readRoot('sw.js');
   assert.ok(sw.includes("const CACHE_SCOPE = 'oncowarmth-'"));
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v11-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v12-shell'"));
   assert.ok(sw.includes('key.startsWith(CACHE_SCOPE) && key !== CACHE_NAME'));
   assert.ok(sw.includes('caches.open(CACHE_NAME).then((cache) =>'));
 });
@@ -331,10 +331,11 @@ test('index.html offers the Copy Plan Link button, plan note, and 7-day strip co
   assert.ok(index.includes('non-identifying scenario settings'));
 });
 
-test('service worker precaches the share-link and seven-day-strip modules', () => {
+test('service worker precaches the share-link, seven-day-strip, and cycle-timeline modules', () => {
   const sw = readRoot('sw.js');
   assert.ok(sw.includes("'./src/engine/share-link.js'"));
   assert.ok(sw.includes("'./src/engine/seven-day-strip.js'"));
+  assert.ok(sw.includes("'./src/engine/cycle-timeline.js'"));
 });
 
 test('app.js wires the plan copy button, hash loader, and strip renderer', () => {
@@ -344,6 +345,46 @@ test('app.js wires the plan copy button, hash loader, and strip renderer', () =>
   assert.ok(app.includes('extractPlanPayload'));
   assert.ok(app.includes('renderSevenDayStrip'));
   assert.ok(app.includes('buildSevenDayStrip'));
+});
+
+// ---------- v12: cumulative neuropathy timeline structure ----------
+
+test('index.html offers the cycle timeline section with phase buttons, stepper, chart, and questions', () => {
+  const index = readRoot('index.html');
+  assert.ok(index.includes('id="cycle-timeline-section"'));
+  assert.ok(index.includes('id="cycle-timeline-notice"'));
+  assert.ok(index.includes('id="cycle-timeline-disclosure"'));
+  assert.ok(index.includes('id="cycle-phase-buttons"'));
+  assert.ok(index.includes('id="cycle-stepper"'));
+  assert.ok(index.includes('id="cycle-timeline-chart"'));
+  assert.ok(index.includes('id="cycle-timeline-caption"'));
+  assert.ok(index.includes('id="cycle-timeline-questions"'));
+  assert.ok(index.includes('Cumulative Neuropathy Timeline'));
+});
+
+test('app.js wires the cycle timeline renderer and plan integration', () => {
+  const app = readRoot('src/app.js');
+  assert.ok(app.includes('renderCycleTimeline'));
+  assert.ok(app.includes('buildCycleTimelineModel'));
+  assert.ok(app.includes('buildCycleTimelineSvg'));
+  assert.ok(app.includes('buildCycleTimelineCaption'));
+  assert.ok(app.includes('timelineCycle'));
+  assert.ok(app.includes('TIMELINE_CYCLE_KEY'));
+});
+
+test('styles.css defines the cycle timeline panel, phase button, and stepper styles with 44px targets', () => {
+  const css = readRoot('styles.css');
+  assert.ok(css.includes('.cycle-phase-buttons'));
+  assert.ok(css.includes('.cycle-phase-btn'));
+  assert.ok(css.includes('.cycle-stepper'));
+  assert.ok(css.includes('.cycle-step-btn'));
+  assert.ok(css.includes('.cycle-timeline-disclosure'));
+  assert.ok(css.includes('.cycle-timeline-questions'));
+  // 44px minimum touch targets on the interactive cycle controls.
+  const phaseBtn = css.match(/\.cycle-phase-btn\s*\{[^}]*min-height:\s*44px/);
+  assert.ok(phaseBtn, '.cycle-phase-btn must have min-height: 44px');
+  const stepBtn = css.match(/\.cycle-step-btn\s*\{[^}]*min-height:\s*44px/);
+  assert.ok(stepBtn, '.cycle-step-btn must have min-height: 44px');
 });
 
 test('the .copied button state meets WCAG AA text and 1.4.11 border contrast in both themes', () => {

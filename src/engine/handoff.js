@@ -45,6 +45,7 @@ import {
 import { regimenLabel, OXALIPLATIN_ACUTE_MAX_DAY, fahrenheitToCelsius, round1 } from './thermal-risk.js';
 import { formatProbability, ML_HIDDEN_NOTICE, ML_TEMP_MISSING_NOTICE } from './ml-triage.js';
 import { buildReadinessModel, CHECKLIST_NOTICE } from './readiness-checklist.js';
+import { buildCycleTimelineModel, TIMELINE_NOTICE } from './cycle-timeline.js';
 
 export const HANDOFF_TITLE = 'OncoWarmth Shift Handoff Card';
 
@@ -260,6 +261,7 @@ export function buildShiftHandoffModel(state = {}) {
   const demoData = Boolean(state.demoData);
   const mlProbability = Number.isFinite(state.mlProbability) ? state.mlProbability : null;
   const checklistMask = Number.isInteger(state.checklistMask) ? state.checklistMask : 0;
+  const timelineCycle = Number.isInteger(state.timelineCycle) ? state.timelineCycle : 1;
 
   const safety = handoffSafetyBanner({ redFlags, urgentState });
   const regimen = handoffRegimenInfo({ thermalRisk });
@@ -277,6 +279,13 @@ export function buildShiftHandoffModel(state = {}) {
     contacts: thermalInput.contacts
   });
 
+  // Build the cumulative neuropathy timeline summary for the handoff.
+  const cycleTimeline = buildCycleTimelineModel({
+    activeCycle: timelineCycle,
+    regimen: thermalInput.regimen,
+    demoData
+  });
+
   // Also surface any logged urgent entries across the whole log (not just
   // 24h) so the handoff never contradicts the log.
   const allLoggedUrgent = loggedUrgentEntries(logEntries);
@@ -291,6 +300,7 @@ export function buildShiftHandoffModel(state = {}) {
     regimen,
     tempLog,
     readiness,
+    cycleTimeline,
     allLoggedUrgentCount: allLoggedUrgent.length,
     questions: HANDOFF_QUESTIONS,
     writeInLines: HANDOFF_WRITE_IN_LINES,
@@ -397,6 +407,23 @@ export function buildShiftHandoffText(state = {}) {
     }
   }
   lines.push(model.readiness.notice);
+  lines.push('');
+
+  // Cycle timeline
+  lines.push('=== CUMULATIVE NEUROPATHY TIMELINE (CYCLES 1-12) ===');
+  lines.push('Active cycle: ' + model.cycleTimeline.activeCycle + ' of 12 (' + model.cycleTimeline.activePhase.label + ')');
+  if (model.cycleTimeline.isOxaliplatin) {
+    lines.push('Acute cold-window intensity: ' + model.cycleTimeline.cycles[model.cycleTimeline.activeCycle - 1].acuteIntensity + ' of 100 (Days 1-5 after each infusion).');
+    lines.push('Cumulative neuropathy awareness: ' + model.cycleTimeline.cycles[model.cycleTimeline.activeCycle - 1].cumulativeAwareness + ' of 100 (rises sharply past Cycles 6-8).');
+  } else {
+    lines.push(model.cycleTimeline.nonOxaliplatinDisclosure);
+  }
+  lines.push('Questions to ask the oncology team at the next visit:');
+  for (const q of model.cycleTimeline.questions) {
+    lines.push('  - ' + q);
+  }
+  lines.push(model.cycleTimeline.disclaimer + '.');
+  lines.push(model.cycleTimeline.notice);
   lines.push('');
 
   // ML note
@@ -560,6 +587,33 @@ export function buildShiftHandoffHtml(state = {}) {
     parts.push('</ul>');
   }
   parts.push('<p class="handoff-readiness-notice">' + escapeHtml(model.readiness.notice) + '</p>');
+  parts.push('</section>');
+
+  // Cycle timeline
+  parts.push('<section class="handoff-section">');
+  parts.push('<h3>Cumulative Neuropathy Timeline (Cycles 1-12)</h3>');
+  parts.push(
+    '<p class="handoff-timeline-active"><strong>Active cycle:</strong> ' +
+    escapeHtml(model.cycleTimeline.activeCycle) + ' of 12 (' +
+    escapeHtml(model.cycleTimeline.activePhase.label) + ')</p>'
+  );
+  if (model.cycleTimeline.isOxaliplatin) {
+    const activeEntry = model.cycleTimeline.cycles[model.cycleTimeline.activeCycle - 1];
+    parts.push('<dl class="handoff-facts">');
+    parts.push('<div><dt>Acute cold-window intensity</dt><dd>' + escapeHtml(activeEntry.acuteIntensity) + ' of 100 (Days 1-5 after each infusion)</dd></div>');
+    parts.push('<div><dt>Cumulative neuropathy awareness</dt><dd>' + escapeHtml(activeEntry.cumulativeAwareness) + ' of 100 (rises sharply past Cycles 6-8)</dd></div>');
+    parts.push('</dl>');
+  } else {
+    parts.push('<p class="handoff-timeline-disclosure">' + escapeHtml(model.cycleTimeline.nonOxaliplatinDisclosure) + '</p>');
+  }
+  parts.push('<p class="handoff-timeline-questions-label"><strong>Questions to ask the oncology team at the next visit:</strong></p>');
+  parts.push('<ul class="handoff-timeline-questions">');
+  for (const q of model.cycleTimeline.questions) {
+    parts.push('<li>' + escapeHtml(q) + '</li>');
+  }
+  parts.push('</ul>');
+  parts.push('<p class="handoff-timeline-disclaimer">' + escapeHtml(model.cycleTimeline.disclaimer) + '.</p>');
+  parts.push('<p class="handoff-readiness-notice">' + escapeHtml(model.cycleTimeline.notice) + '</p>');
   parts.push('</section>');
 
   // ML note

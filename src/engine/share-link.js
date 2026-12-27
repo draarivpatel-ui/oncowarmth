@@ -4,18 +4,20 @@
 // hash (#plan=...): the selected regimen or curated preset, the cold-weather
 // exposure parameters (air temperature, wind, cycle day, cycle count,
 // outdoor exposure minutes, contact exposures), the home cold-safety
-// readiness checklist bitmask (8 booleans, zero PHI), and handoff view
-// preferences (theme and large-text caregiver mode). It NEVER contains a
-// patient name, free-text notes, caregiver log entries, ML scores, or any
-// other private health information.
+// readiness checklist bitmask (8 booleans, zero PHI), the active cumulative
+// neuropathy timeline cycle (1-12, zero PHI), and handoff view preferences
+// (theme and large-text caregiver mode). It NEVER contains a patient name,
+// free-text notes, caregiver log entries, ML scores, or any other private
+// health information.
 //
-// Wire format: #plan=2.<pairs> where <pairs> is key=value&key=value with
-// encodeURIComponent-escaped values. Schema version 2 (adds the readiness
-// checklist bitmask key "c"; version 1 payloads are rejected and fall back
-// to the default scenario). Decoding is strict: any malformed, hostile,
-// duplicated, out-of-range, or wrong-typed payload returns { ok: false }
-// and never throws, so the app falls back to the default scenario with zero
-// console errors.
+// Wire format: #plan=3.<pairs> where <pairs> is key=value&key=value with
+// encodeURIComponent-escaped values. Schema version 3 (adds the active
+// timeline cycle key "y"; version 2 payloads decode with a default cycle
+// derived from cycleCount; version 1 payloads decode with a default
+// checklist mask of 0 and a default cycle). Decoding is strict: any
+// malformed, hostile, duplicated, out-of-range, or wrong-typed payload
+// returns { ok: false } and never throws, so the app falls back to the
+// default scenario with zero console errors.
 //
 // EDUCATIONAL ONLY. OncoWarmth is not a medical device and never replaces
 // an oncology care team.
@@ -23,10 +25,16 @@
 import { getPreset } from './presets.js';
 import { normalizeRegimen } from './thermal-risk.js';
 import { CHECKLIST_MAX_MASK } from './readiness-checklist.js';
+import { clampCycle, CYCLE_MIN, CYCLE_MAX } from './cycle-timeline.js';
 
 export const PLAN_HASH_PREFIX = '#plan=';
-export const PLAN_SCHEMA_VERSION = '2';
+export const PLAN_SCHEMA_VERSION = '3';
 export const PLAN_MAX_PAYLOAD = 300;
+
+// Schema versions that decodePlan accepts. Version 3 is current; versions 1
+// and 2 are accepted for backwards compatibility with previously shared
+// links and fill missing keys with safe defaults.
+const ACCEPTED_SCHEMA_VERSIONS = ['1', '2', '3'];
 
 export const PLAN_LINK_NOTE =
   'Plan links contain only non-identifying scenario settings (regimen or preset, weather, cycle day, and view preferences). They never contain names, notes, log entries, or any private patient information.';
@@ -41,7 +49,8 @@ const LIMITS = {
   windMph: { min: 0, max: 100, integer: false, fallback: 5 },
   cycleDay: { min: 1, max: 21, integer: true, fallback: 1 },
   cycleCount: { min: 1, max: 24, integer: true, fallback: 1 },
-  exposureMinutes: { min: 0, max: 600, integer: false, fallback: 30 }
+  exposureMinutes: { min: 0, max: 600, integer: false, fallback: 30 },
+  timelineCycle: { min: CYCLE_MIN, max: CYCLE_MAX, integer: true, fallback: 1 }
 };
 
 const CONTACT_BITS = ['icedDrink', 'refrigeratedItem', 'bareMetal', 'coldAirInhalation'];
@@ -81,7 +90,8 @@ export function bitmaskToContacts(mask) {
 
 // Encode a normalized plan into the payload string that follows "#plan=".
 // plan: { presetId, regimen, tempF, windMph, cycleDay, cycleCount,
-//         exposureMinutes, contacts, checklistMask, largeText, theme }
+//         exposureMinutes, contacts, checklistMask, timelineCycle,
+//         largeText, theme }
 // Numeric fields are sanitized into their valid ranges first, so encodePlan
 // always emits a payload that decodePlan accepts (round-trip guarantee).
 export function encodePlan(plan) {
@@ -90,6 +100,9 @@ export function encodePlan(plan) {
   const checklistMask = Number.isInteger(source.checklistMask)
     ? Math.min(CHECKLIST_MAX_MASK, Math.max(0, source.checklistMask))
     : 0;
+  const timelineCycle = clampCycle(
+    Number.isInteger(source.timelineCycle) ? source.timelineCycle : 1
+  );
   const pairs = [];
   pairs.push(['p', preset ? preset.id : 'custom']);
   if (!preset) {
@@ -102,6 +115,7 @@ export function encodePlan(plan) {
     pairs.push(['k', String(contactsToBitmask(source.contacts))]);
   }
   pairs.push(['c', String(checklistMask)]);
+  pairs.push(['y', String(timelineCycle)]);
   pairs.push(['l', source.largeText ? '1' : '0']);
   pairs.push(['h', THEME_IDS.includes(source.theme) ? source.theme : 'light']);
   const body = pairs.map((pair) => pair[0] + '=' + encodeURIComponent(pair[1])).join('&');
@@ -183,15 +197,21 @@ function parsePairs(body) {
 
 // Strictly decode a plan payload. Never throws. Returns
 // { ok: true, plan } or { ok: false }.
+//
+// Accepts schema versions 1, 2, and 3. Version 3 carries the timeline cycle
+// key "y". Version 2 payloads (no "y") decode with a default timeline cycle
+// derived from cycleCount clamped to 1..12. Version 1 payloads (no "c" and
+// no "y") decode with checklistMask 0 and the same default cycle.
 export function decodePlan(payload) {
   try {
     if (typeof payload !== 'string' || payload.length === 0 || payload.length > PLAN_MAX_PAYLOAD) {
       return fail();
     }
     const dot = payload.indexOf('.');
-    if (dot <= 0 || payload.slice(0, dot) !== PLAN_SCHEMA_VERSION) {
+    if (dot <= 0 || !ACCEPTED_SCHEMA_VERSIONS.includes(payload.slice(0, dot))) {
       return fail();
     }
+    const version = payload.slice(0, dot);
     const map = parsePairs(payload.slice(dot + 1));
     if (!map) {
       return fail();
@@ -201,14 +221,23 @@ export function decodePlan(payload) {
     if (typeof p !== 'string' || !RE_PRESET.test(p)) {
       return fail();
     }
-    const cRaw = map.get('c');
-    if (typeof cRaw !== 'string' || !RE_INTEGER.test(cRaw)) {
+
+    // Checklist mask: required in v2+, optional in v1 (defaults to 0).
+    let c = 0;
+    if (version !== '1') {
+      const cRaw = map.get('c');
+      if (typeof cRaw !== 'string' || !RE_INTEGER.test(cRaw)) {
+        return fail();
+      }
+      c = Number(cRaw);
+      if (!Number.isInteger(c) || c < 0 || c > CHECKLIST_MAX_MASK) {
+        return fail();
+      }
+    } else if (map.has('c')) {
+      // v1 payloads must not carry the v2-only checklist key.
       return fail();
     }
-    const c = Number(cRaw);
-    if (!Number.isInteger(c) || c < 0 || c > CHECKLIST_MAX_MASK) {
-      return fail();
-    }
+
     const l = map.get('l');
     if (l !== '0' && l !== '1') {
       return fail();
@@ -223,13 +252,38 @@ export function decodePlan(payload) {
       return fail();
     }
 
+    // Timeline cycle: required in v3, optional in v1/v2 (defaults derived
+    // from cycleCount clamped to 1..12).
+    let timelineCycle = 1;
+    if (version === '3') {
+      const yRaw = map.get('y');
+      if (typeof yRaw !== 'string' || !RE_INTEGER.test(yRaw)) {
+        return fail();
+      }
+      const y = Number(yRaw);
+      if (!Number.isInteger(y) || y < CYCLE_MIN || y > CYCLE_MAX) {
+        return fail();
+      }
+      timelineCycle = y;
+    } else if (map.has('y')) {
+      // v1/v2 payloads must not carry the v3-only timeline cycle key.
+      return fail();
+    }
+
     if (preset) {
-      // Preset branch carries exactly { p, c, l, h }; scenario values come
-      // from the curated preset so the demo-data stamp is preserved on load.
-      if (map.size !== 4) {
+      // Preset branch: v3 carries { p, c, y, l, h }; v2 carries { p, c, l, h };
+      // v1 carries { p, l, h }. Scenario values come from the curated preset
+      // so the demo-data stamp is preserved on load.
+      const expectedSize = version === '3' ? 5 : version === '2' ? 4 : 3;
+      if (map.size !== expectedSize) {
         return fail();
       }
       const t = preset.thermal;
+      // Default timeline cycle for v1/v2 preset links: derive from the
+      // preset's own cycleCount clamped to 1..12.
+      if (version !== '3') {
+        timelineCycle = clampCycle(t.cycleCount);
+      }
       return {
         ok: true,
         plan: {
@@ -247,14 +301,18 @@ export function decodePlan(payload) {
             coldAirInhalation: Boolean(t.contacts.coldAirInhalation)
           },
           checklistMask: c,
+          timelineCycle,
           largeText: l === '1',
           theme: h
         }
       };
     }
 
-    // Custom branch carries exactly { p, r, t, w, d, n, e, k, c, l, h }.
-    if (map.size !== 11) {
+    // Custom branch: v3 carries { p, r, t, w, d, n, e, k, c, y, l, h } (12);
+    // v2 carries { p, r, t, w, d, n, e, k, c, l, h } (11);
+    // v1 carries { p, r, t, w, d, n, e, k, l, h } (10).
+    const expectedSize = version === '3' ? 12 : version === '2' ? 11 : 10;
+    if (map.size !== expectedSize) {
       return fail();
     }
     const r = map.get('r');
@@ -284,6 +342,11 @@ export function decodePlan(payload) {
       return fail();
     }
 
+    // Default timeline cycle for v1/v2 custom links: derive from cycleCount.
+    if (version !== '3') {
+      timelineCycle = clampCycle(cycleCount);
+    }
+
     return {
       ok: true,
       plan: {
@@ -296,6 +359,7 @@ export function decodePlan(payload) {
         exposureMinutes,
         contacts: bitmaskToContacts(k),
         checklistMask: c,
+        timelineCycle,
         largeText: l === '1',
         theme: h
       }

@@ -33,6 +33,7 @@ function customPlan(overrides = {}) {
       exposureMinutes: 45,
       contacts: { icedDrink: true, refrigeratedItem: false, bareMetal: true, coldAirInhalation: true },
       checklistMask: 0,
+      timelineCycle: 1,
       largeText: false,
       theme: 'light'
     },
@@ -43,7 +44,7 @@ function customPlan(overrides = {}) {
 // ---------- Round-trip ----------
 
 test('custom plan round-trips exactly through encode then decode', () => {
-  const plan = customPlan({ tempF: 28.5, windMph: 12.5, exposureMinutes: 45, checklistMask: 85 });
+  const plan = customPlan({ tempF: 28.5, windMph: 12.5, exposureMinutes: 45, checklistMask: 85, timelineCycle: 7 });
   const payload = encodePlan(plan);
   const result = decodePlan(payload);
   assert.equal(result.ok, true);
@@ -56,17 +57,19 @@ test('custom plan round-trips exactly through encode then decode', () => {
   assert.equal(result.plan.exposureMinutes, 45);
   assert.deepEqual(result.plan.contacts, plan.contacts);
   assert.equal(result.plan.checklistMask, 85);
+  assert.equal(result.plan.timelineCycle, 7);
   assert.equal(result.plan.largeText, false);
   assert.equal(result.plan.theme, 'light');
 });
 
 test('every curated preset round-trips and keeps its identity', () => {
   for (const preset of PRESETS) {
-    const plan = customPlan({ presetId: preset.id, checklistMask: 255, largeText: true, theme: 'dark' });
+    const plan = customPlan({ presetId: preset.id, checklistMask: 255, timelineCycle: 5, largeText: true, theme: 'dark' });
     const result = decodePlan(encodePlan(plan));
     assert.equal(result.ok, true, 'preset ' + preset.id + ' should decode');
     assert.equal(result.plan.presetId, preset.id);
     assert.equal(result.plan.checklistMask, 255);
+    assert.equal(result.plan.timelineCycle, 5);
     assert.equal(result.plan.largeText, true);
     assert.equal(result.plan.theme, 'dark');
     // Scenario values come from the preset itself.
@@ -155,7 +158,7 @@ test('the plan link note states links are non-identifying and never carry PHI', 
 });
 
 test('an encoded payload only ever contains the allowed scenario keys', () => {
-  const allowed = new Set(['p', 'r', 't', 'w', 'd', 'n', 'e', 'k', 'c', 'l', 'h']);
+  const allowed = new Set(['p', 'r', 't', 'w', 'd', 'n', 'e', 'k', 'c', 'y', 'l', 'h']);
   for (const plan of [customPlan(), customPlan({ presetId: PRESETS[0].id })]) {
     const payload = encodePlan(plan);
     const body = payload.slice(payload.indexOf('.') + 1);
@@ -187,65 +190,74 @@ test('the checklist bitmask is a single integer key with no PHI', () => {
 
 const HOSTILE_PAYLOADS = [
   ['empty string', ''],
-  ['version only, no dot', '2'],
-  ['empty version', '.p=custom&c=0&l=0&h=light'],
-  ['wrong version 1 (legacy)', '1.p=custom&c=0&l=0&h=light'],
-  ['wrong version 3', '3.p=custom&c=0&l=0&h=light'],
+  ['version only, no dot', '3'],
+  ['empty version', '.p=custom&c=0&y=1&l=0&h=light'],
+  ['v1 payload carrying the v2-only checklist key', '1.p=custom&c=0&l=0&h=light'],
+  ['v2 payload carrying the v3-only timeline cycle key', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&y=5&l=0&h=light'],
+  ['v3 payload missing the timeline cycle key', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light'],
   ['wrong version 0', '0.p=custom&c=0&l=0&h=light'],
-  ['non-numeric version', 'v2.p=custom&c=0&l=0&h=light'],
-  ['empty body', '2.'],
-  ['key with no value', '2.p'],
-  ['empty value', '2.p='],
-  ['preset missing view prefs', '2.p=custom&c=0'],
-  ['preset missing theme', '2.p=custom&c=0&l=0'],
-  ['preset missing checklist', '2.p=custom&l=0&h=light'],
-  ['bad theme value', '2.p=custom&c=0&l=0&h=blue'],
-  ['bad large-text flag', '2.p=custom&c=0&l=2&h=light'],
-  ['bad checklist mask non-integer', '2.p=custom&c=3.5&l=0&h=light'],
-  ['bad checklist mask negative', '2.p=custom&c=-1&l=0&h=light'],
-  ['bad checklist mask too high', '2.p=custom&c=256&l=0&h=light'],
-  ['bad checklist mask non-numeric', '2.p=custom&c=abc&l=0&h=light'],
-  ['extra key on preset branch', '2.p=folfox-cold-commute&c=0&l=0&h=light&extra=1'],
-  ['unknown preset id', '2.p=nonexistentpreset&c=0&l=0&h=light'],
-  ['bad regimen enum', '2.p=custom&r=platinum&t=28&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light'],
-  ['temperature way too high', '2.p=custom&r=oxaliplatin&t=9999&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light'],
-  ['temperature way too low', '2.p=custom&r=oxaliplatin&t=-999&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light'],
-  ['temperature non-numeric', '2.p=custom&r=oxaliplatin&t=abc&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light'],
-  ['temperature with two dots', '2.p=custom&r=oxaliplatin&t=1.5.3&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light'],
-  ['wind negative', '2.p=custom&r=oxaliplatin&t=28&w=-5&d=3&n=4&e=45&k=5&c=0&l=0&h=light'],
-  ['wind too high', '2.p=custom&r=oxaliplatin&t=28&w=500&d=3&n=4&e=45&k=5&c=0&l=0&h=light'],
-  ['cycle day zero', '2.p=custom&r=oxaliplatin&t=28&w=15&d=0&n=4&e=45&k=5&c=0&l=0&h=light'],
-  ['cycle day too high', '2.p=custom&r=oxaliplatin&t=28&w=15&d=99&n=4&e=45&k=5&c=0&l=0&h=light'],
-  ['cycle day non-integer', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3.5&n=4&e=45&k=5&c=0&l=0&h=light'],
-  ['cycle count zero', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=0&e=45&k=5&c=0&l=0&h=light'],
-  ['cycle count too high', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=99&e=45&k=5&c=0&l=0&h=light'],
-  ['exposure negative', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=-1&k=5&c=0&l=0&h=light'],
-  ['exposure too high', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=9999&k=5&c=0&l=0&h=light'],
-  ['bitmask too high', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=16&c=0&l=0&h=light'],
-  ['bitmask negative', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=-1&c=0&l=0&h=light'],
-  ['bitmask non-integer', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=3.5&c=0&l=0&h=light'],
-  ['PHI name key injection', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light&name=Alice'],
-  ['PHI note key injection', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light&note=secret'],
-  ['PHI patient key injection', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light&patient=John'],
-  ['ML score key injection', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light&ml=0.9149'],
-  ['duplicate key', '2.p=custom&p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light'],
-  ['duplicate checklist key', '2.p=custom&c=0&c=255&l=0&h=light'],
-  ['custom branch missing theme', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&l=0'],
-  ['custom branch missing contacts', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&c=0&l=0&h=light'],
-  ['custom branch missing checklist', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&l=0&h=light'],
-  ['XSS in preset id', '2.p=<script>alert(1)</script>&c=0&l=0&h=light'],
-  ['XSS trailing payload', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light"><script>'],
-  ['proto pollution key', '2.p=__proto__&c=0&l=0&h=light'],
-  ['constructor key', '2.p=constructor&c=0&l=0&h=light'],
-  ['emoji in preset id', '2.p=\u{1F600}&c=0&l=0&h=light'],
-  ['over-long body', '2.' + 'a'.repeat(500)],
-  ['over-long via extra key', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light&x=' + 'y'.repeat(400)],
-  ['fragment injected into theme', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light#frag'],
+  ['wrong version 4', '4.p=custom&c=0&y=1&l=0&h=light'],
+  ['non-numeric version', 'v3.p=custom&c=0&y=1&l=0&h=light'],
+  ['empty body', '3.'],
+  ['key with no value', '3.p'],
+  ['empty value', '3.p='],
+  ['preset missing view prefs', '3.p=custom&c=0'],
+  ['preset missing theme', '3.p=custom&c=0&y=1&l=0'],
+  ['preset missing checklist', '3.p=custom&y=1&l=0&h=light'],
+  ['bad theme value', '3.p=custom&c=0&y=1&l=0&h=blue'],
+  ['bad large-text flag', '3.p=custom&c=0&y=1&l=2&h=light'],
+  ['bad checklist mask non-integer', '3.p=custom&c=3.5&y=1&l=0&h=light'],
+  ['bad checklist mask negative', '3.p=custom&c=-1&y=1&l=0&h=light'],
+  ['bad checklist mask too high', '3.p=custom&c=256&y=1&l=0&h=light'],
+  ['bad checklist mask non-numeric', '3.p=custom&c=abc&y=1&l=0&h=light'],
+  ['bad timeline cycle zero', '3.p=custom&c=0&y=0&l=0&h=light'],
+  ['bad timeline cycle too high', '3.p=custom&c=0&y=13&l=0&h=light'],
+  ['bad timeline cycle negative', '3.p=custom&c=0&y=-1&l=0&h=light'],
+  ['bad timeline cycle non-integer', '3.p=custom&c=0&y=3.5&l=0&h=light'],
+  ['bad timeline cycle non-numeric', '3.p=custom&c=0&y=abc&l=0&h=light'],
+  ['extra key on preset branch', '3.p=folfox-cold-commute&c=0&y=1&l=0&h=light&extra=1'],
+  ['unknown preset id', '3.p=nonexistentpreset&c=0&y=1&l=0&h=light'],
+  ['bad regimen enum', '3.p=custom&r=platinum&t=28&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light'],
+  ['temperature way too high', '3.p=custom&r=oxaliplatin&t=9999&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light'],
+  ['temperature way too low', '3.p=custom&r=oxaliplatin&t=-999&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light'],
+  ['temperature non-numeric', '3.p=custom&r=oxaliplatin&t=abc&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light'],
+  ['temperature with two dots', '3.p=custom&r=oxaliplatin&t=1.5.3&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light'],
+  ['wind negative', '3.p=custom&r=oxaliplatin&t=28&w=-5&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light'],
+  ['wind too high', '3.p=custom&r=oxaliplatin&t=28&w=500&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light'],
+  ['cycle day zero', '3.p=custom&r=oxaliplatin&t=28&w=15&d=0&n=4&e=45&k=5&c=0&y=1&l=0&h=light'],
+  ['cycle day too high', '3.p=custom&r=oxaliplatin&t=28&w=15&d=99&n=4&e=45&k=5&c=0&y=1&l=0&h=light'],
+  ['cycle day non-integer', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3.5&n=4&e=45&k=5&c=0&y=1&l=0&h=light'],
+  ['cycle count zero', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=0&e=45&k=5&c=0&y=1&l=0&h=light'],
+  ['cycle count too high', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=99&e=45&k=5&c=0&y=1&l=0&h=light'],
+  ['exposure negative', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=-1&k=5&c=0&y=1&l=0&h=light'],
+  ['exposure too high', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=9999&k=5&c=0&y=1&l=0&h=light'],
+  ['bitmask too high', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=16&c=0&y=1&l=0&h=light'],
+  ['bitmask negative', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=-1&c=0&y=1&l=0&h=light'],
+  ['bitmask non-integer', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=3.5&c=0&y=1&l=0&h=light'],
+  ['PHI name key injection', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light&name=Alice'],
+  ['PHI note key injection', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light&note=secret'],
+  ['PHI patient key injection', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light&patient=John'],
+  ['ML score key injection', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light&ml=0.9149'],
+  ['duplicate key', '3.p=custom&p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light'],
+  ['duplicate checklist key', '3.p=custom&c=0&c=255&y=1&l=0&h=light'],
+  ['duplicate timeline cycle key', '3.p=custom&c=0&y=1&y=5&l=0&h=light'],
+  ['custom branch missing theme', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0'],
+  ['custom branch missing contacts', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&c=0&y=1&l=0&h=light'],
+  ['custom branch missing checklist', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&y=1&l=0&h=light'],
+  ['custom branch missing timeline cycle', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light'],
+  ['XSS in preset id', '3.p=<script>alert(1)</script>&c=0&y=1&l=0&h=light'],
+  ['XSS trailing payload', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light"><script>'],
+  ['proto pollution key', '3.p=__proto__&c=0&y=1&l=0&h=light'],
+  ['constructor key', '3.p=constructor&c=0&y=1&l=0&h=light'],
+  ['emoji in preset id', '3.p=\u{1F600}&c=0&y=1&l=0&h=light'],
+  ['over-long body', '3.' + 'a'.repeat(500)],
+  ['over-long via extra key', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light&x=' + 'y'.repeat(400)],
+  ['fragment injected into theme', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light#frag'],
   ['null payload', null],
   ['undefined payload', undefined],
   ['numeric payload', 123],
   ['object payload', { p: 'custom' }],
-  ['array payload', ['2.p=custom']]
+  ['array payload', ['3.p=custom']]
 ];
 
 test('hostile fuzz corpus has at least 40 entries', () => {
