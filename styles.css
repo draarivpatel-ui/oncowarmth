@@ -315,6 +315,16 @@ main {
   cursor: not-allowed;
 }
 
+/* Copied confirmation state for the Copy Plan Link button. The text pair
+   (--text-low on --tint-low) meets WCAG AA 4.5:1 and the border (--tone-low
+   against --surface and --tint-low) meets WCAG 1.4.11 3:1 in both themes. */
+.btn.copied,
+.btn.copied:hover {
+  border-color: var(--tone-low);
+  background: var(--tint-low);
+  color: var(--text-low);
+}
+
 /* Impact hero: the care card */
 
 .impact-hero {

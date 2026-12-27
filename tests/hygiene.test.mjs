@@ -91,10 +91,10 @@ test('package.json declares module type and zero dependencies', () => {
   assert.ok(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0);
 });
 
-test('service worker cache names use oncowarmth-v9 and prune older oncowarmth-* caches', () => {
+test('service worker cache names use oncowarmth-v10 and prune older oncowarmth-* caches', () => {
   const sw = readRoot('sw.js');
   assert.ok(sw.includes("const CACHE_SCOPE = 'oncowarmth-'"));
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v9-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v10-shell'"));
   assert.ok(sw.includes('key.startsWith(CACHE_SCOPE) && key !== CACHE_NAME'));
   assert.ok(sw.includes('caches.open(CACHE_NAME).then((cache) =>'));
 });
@@ -316,6 +316,88 @@ test('styles.css includes reduced-motion, large-text, hidden, and print rules', 
   assert.ok(css.includes('[hidden]'));
   assert.ok(css.includes('@media print'));
   assert.ok(css.includes('focus-visible'));
+});
+
+// ---------- v10: share links and 7-day strip structure ----------
+
+test('index.html offers the Copy Plan Link button, plan note, and 7-day strip container', () => {
+  const index = readRoot('index.html');
+  assert.ok(index.includes('id="plan-copy"'));
+  assert.ok(index.includes('Copy Plan Link'));
+  assert.ok(index.includes('id="plan-link-note"'));
+  assert.ok(index.includes('id="plan-copy-status"'));
+  assert.ok(index.includes('id="strip-7day"'));
+  assert.ok(index.includes('id="strip-7day-caption"'));
+  assert.ok(index.includes('non-identifying scenario settings'));
+});
+
+test('service worker precaches the share-link and seven-day-strip modules', () => {
+  const sw = readRoot('sw.js');
+  assert.ok(sw.includes("'./src/engine/share-link.js'"));
+  assert.ok(sw.includes("'./src/engine/seven-day-strip.js'"));
+});
+
+test('app.js wires the plan copy button, hash loader, and strip renderer', () => {
+  const app = readRoot('src/app.js');
+  assert.ok(app.includes("$('#plan-copy')"));
+  assert.ok(app.includes('applyPlanFromHash'));
+  assert.ok(app.includes('extractPlanPayload'));
+  assert.ok(app.includes('renderSevenDayStrip'));
+  assert.ok(app.includes('buildSevenDayStrip'));
+});
+
+test('the .copied button state meets WCAG AA text and 1.4.11 border contrast in both themes', () => {
+  const css = readRoot('styles.css');
+
+  function extractVar(block, name) {
+    const re = new RegExp(name + ':\\s*(#[0-9a-fA-F]{6})');
+    const m = block.match(re);
+    return m ? m[1] : null;
+  }
+  function srgbToLinear(c) {
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+  function hexToRgb(hex) {
+    const h = hex.replace('#', '');
+    return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255];
+  }
+  function relLum(hex) {
+    const [r, g, b] = hexToRgb(hex);
+    return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b);
+  }
+  function contrast(h1, h2) {
+    const l1 = relLum(h1);
+    const l2 = relLum(h2);
+    const hi = Math.max(l1, l2);
+    const lo = Math.min(l1, l2);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  // The .copied rule must use the tone-low border, tint-low background, and
+  // text-low color tokens.
+  const copiedMatch = css.match(/\.btn\.copied[^{]*\{[^}]*border-color:\s*var\(--([a-z-]+)\)[^}]*background:\s*var\(--([a-z-]+)\)[^}]*color:\s*var\(--([a-z-]+)\)/);
+  assert.ok(copiedMatch, 'missing .btn.copied rule');
+  assert.equal(copiedMatch[1], 'tone-low', '.copied border must use --tone-low');
+  assert.equal(copiedMatch[2], 'tint-low', '.copied background must use --tint-low');
+  assert.equal(copiedMatch[3], 'text-low', '.copied text must use --text-low');
+
+  const rootMatch = css.match(/:root\s*\{([^}]*)\}/);
+  const darkMatch = css.match(/\[data-theme='dark'\]\s*\{([^}]*)\}/);
+  assert.ok(rootMatch && darkMatch, 'missing theme blocks');
+
+  for (const [themeName, block] of [['light', rootMatch[1]], ['dark', darkMatch[1]]]) {
+    const textLow = extractVar(block, '--text-low');
+    const tintLow = extractVar(block, '--tint-low');
+    const toneLow = extractVar(block, '--tone-low');
+    const surface = extractVar(block, '--surface');
+    assert.ok(textLow && tintLow && toneLow && surface, 'missing tokens in ' + themeName);
+    const textRatio = contrast(textLow, tintLow);
+    assert.ok(textRatio >= 4.5, themeName + ' .copied text contrast ' + textRatio.toFixed(3) + ':1 below 4.5:1');
+    const borderVsSurface = contrast(toneLow, surface);
+    assert.ok(borderVsSurface >= 3.0, themeName + ' .copied border vs surface ' + borderVsSurface.toFixed(3) + ':1 below 3:1');
+    const borderVsBg = contrast(toneLow, tintLow);
+    assert.ok(borderVsBg >= 3.0, themeName + ' .copied border vs background ' + borderVsBg.toFixed(3) + ':1 below 3:1');
+  }
 });
 
 // ---------- End-to-end determinism ----------

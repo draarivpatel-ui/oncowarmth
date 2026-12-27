@@ -47,6 +47,16 @@ import {
   buildShiftHandoffText,
   buildShiftHandoffHtml
 } from './engine/handoff.js';
+import {
+  buildPlanUrl,
+  extractPlanPayload,
+  decodePlan
+} from './engine/share-link.js';
+import {
+  buildSevenDayModel,
+  buildSevenDayStrip,
+  buildSevenDayCaption
+} from './engine/seven-day-strip.js';
 import { buildLineChart, buildRiskGauge, buildCycleRibbon } from './charts.js';
 import {
   loadLog,
@@ -970,6 +980,7 @@ function renderAll() {
   renderImpactHero(inputs);
   renderMlScenario(inputs);
   renderCharts(inputs);
+  renderSevenDayStrip();
   renderRiskStatus();
   renderTempHint(inputs);
   renderHandoff();
@@ -1276,6 +1287,146 @@ function handleHandoffDownload() {
   );
 }
 
+// ---------- Shareable caregiver plan links (#plan=) ----------
+
+// Build the non-identifying plan object for the current session. Only
+// scenario settings and view preferences are included; never names, notes,
+// log entries, or ML scores.
+function currentPlan() {
+  const inputs = state.inputs || readInputs();
+  const preset = activePreset();
+  const t = inputs.thermal;
+  return {
+    presetId: preset ? preset.id : null,
+    regimen: t.regimen,
+    tempF: t.tempF,
+    windMph: t.windMph,
+    cycleDay: t.cycleDay,
+    cycleCount: t.cycleCount,
+    exposureMinutes: t.exposureMinutes,
+    contacts: t.contacts,
+    largeText: document.documentElement.classList.contains('large-text'),
+    theme: document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'
+  };
+}
+
+let planCopiedTimer = null;
+
+function handlePlanCopy() {
+  const btn = $('#plan-copy');
+  const status = $('#plan-copy-status');
+  const url = buildPlanUrl(currentPlan(), window.location.href);
+  const reflect = () => {
+    try {
+      window.history.replaceState(null, '', url);
+    } catch (err) {
+      // replaceState can fail on some origins; the copy already succeeded.
+    }
+  };
+  const showCopied = () => {
+    reflect();
+    if (btn) {
+      btn.classList.add('copied');
+      btn.textContent = 'Copied!';
+      clearTimeout(planCopiedTimer);
+      planCopiedTimer = setTimeout(() => {
+        btn.classList.remove('copied');
+        btn.textContent = 'Copy Plan Link';
+      }, 2000);
+    }
+    if (status) {
+      status.textContent = 'Plan link copied. It contains only non-identifying scenario settings.';
+      status.hidden = false;
+    }
+  };
+  const fallback = () => {
+    reflect();
+    if (status) {
+      status.textContent = 'Clipboard unavailable. The plan link is now in the address bar; copy it from there.';
+      status.hidden = false;
+    }
+  };
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(url).then(showCopied).catch(fallback);
+  } else {
+    fallback();
+  }
+}
+
+// Apply a custom (non-preset) plan onto the form. Non-encoded fields reset to
+// the neutral custom defaults via startCustom, so a loaded link never inherits
+// stale symptom or temperature values.
+function applyCustomPlan(plan) {
+  startCustom();
+  setFormValue('#input-temp', plan.tempF);
+  setFormValue('#input-wind', plan.windMph);
+  setFormValue('#input-cycle-day', plan.cycleDay);
+  setFormValue('#input-cycle-count', plan.cycleCount);
+  setFormValue('#input-exposure', plan.exposureMinutes);
+  setFormValue('#input-regimen', plan.regimen);
+  setFormChecked('#contact-iced', plan.contacts.icedDrink);
+  setFormChecked('#contact-refrigerated', plan.contacts.refrigeratedItem);
+  setFormChecked('#contact-baremetal', plan.contacts.bareMetal);
+  setFormChecked('#contact-coldair', plan.contacts.coldAirInhalation);
+  updatePersonaUi();
+  renderAll();
+}
+
+// Read a #plan= hash on load. Returns true when a valid plan was applied.
+// Hostile or malformed payloads fall back silently to the default scenario
+// with zero console errors.
+function applyPlanFromHash() {
+  const payload = extractPlanPayload(window.location.hash);
+  if (payload === null) {
+    return false;
+  }
+  const result = decodePlan(payload);
+  if (!result.ok) {
+    return false;
+  }
+  const plan = result.plan;
+  applyTheme(plan.theme);
+  savePreference(THEME_KEY, plan.theme);
+  applyLargeText(plan.largeText);
+  savePreference(LARGE_TEXT_KEY, plan.largeText ? 'on' : 'off');
+  if (plan.presetId) {
+    applyPreset(plan.presetId);
+  } else {
+    applyCustomPlan(plan);
+  }
+  return true;
+}
+
+// ---------- 7-day cold-sensitivity and symptom pattern strip ----------
+
+function renderSevenDayStrip() {
+  const container = $('#strip-7day');
+  if (!container) {
+    return;
+  }
+  const inputs = state.inputs || readInputs();
+  const model = buildSevenDayModel({
+    cycleDay: inputs.thermal.cycleDay,
+    cycleLength: inputs.neutropenia.cycleLength,
+    cycleCount: inputs.thermal.cycleCount,
+    regimen: inputs.thermal.regimen,
+    thermalInput: inputs.thermal,
+    logEntries: state.log,
+    now: Date.now(),
+    demoData: isDemoData()
+  });
+  const size = chartSize(container, 30);
+  container.innerHTML = buildSevenDayStrip(model, {
+    width: size.width,
+    fontSize: size.fontSize,
+    title: '7-day cold-sensitivity and symptom pattern strip (illustrative educational pattern, not a forecast)'
+  });
+  const caption = $('#strip-7day-caption');
+  if (caption) {
+    caption.textContent = buildSevenDayCaption(model);
+  }
+}
+
 // ---------- Show me tour ----------
 
 function clearDemoFocus() {
@@ -1407,13 +1558,17 @@ function bindEvents() {
       const on = !document.documentElement.classList.contains('large-text');
       applyLargeText(on);
       renderCharts(state.inputs);
+      renderSevenDayStrip();
       savePreference(LARGE_TEXT_KEY, on ? 'on' : 'off');
     });
   }
   let resizeTimer = null;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => renderCharts(state.inputs), 120);
+    resizeTimer = setTimeout(() => {
+      renderCharts(state.inputs);
+      renderSevenDayStrip();
+    }, 120);
   });
   // Printing from the browser menu gets the same document as the last
   // print button pressed: the clinic handoff or the Shift Handoff Card.
@@ -1487,6 +1642,17 @@ function bindEvents() {
   if (handoffDownloadBtn) {
     handoffDownloadBtn.addEventListener('click', handleHandoffDownload);
   }
+  const planCopyBtn = $('#plan-copy');
+  if (planCopyBtn) {
+    planCopyBtn.addEventListener('click', handlePlanCopy);
+  }
+  // Apply a shared plan link pasted into an already-open tab. A hashchange to
+  // a valid #plan= applies it; an invalid or absent plan leaves the current
+  // session untouched (applyPlanFromHash is a no-op then). In-page anchors
+  // such as #log-section never match the plan prefix, so they are unaffected.
+  window.addEventListener('hashchange', () => {
+    applyPlanFromHash();
+  });
   const demoStart = $('#demo-start');
   if (demoStart) {
     demoStart.addEventListener('click', startDemo);
@@ -1519,6 +1685,9 @@ function init() {
   state.log = loadLog();
   state.urgentAckAt = loadPreference(URGENT_ACK_KEY);
   applyPreset(DEFAULT_PRESET_ID);
+  // A valid #plan= link overrides the default scenario and view preferences;
+  // hostile or malformed links fall back to the default silently.
+  applyPlanFromHash();
   renderLog();
   updateNotesNotice();
   updateLogTempHint();

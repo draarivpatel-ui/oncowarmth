@@ -221,6 +221,9 @@
       <ul id="log-list" class="log-list"></ul>
       <h3>Logged oral temperatures</h3>
       <div id="chart-log" class="chart-container"></div>
+      <h3>7-day cold-sensitivity and symptom pattern strip</h3>
+      <div id="strip-7day" class="chart-container"></div>
+      <p class="notice" id="strip-7day-caption"></p>
       <div class="export-buttons">
         <button type="button" id="export-print" class="btn">Print clinic handoff summary</button>
         <button type="button" id="export-csv" class="btn">Download CSV log</button>
@@ -237,8 +240,11 @@
         <button type="button" id="handoff-print" class="btn btn-primary">Print Call Card</button>
         <button type="button" id="handoff-copy" class="btn">Copy Handoff Text</button>
         <button type="button" id="handoff-download" class="btn">Download Handoff (.txt)</button>
+        <button type="button" id="plan-copy" class="btn">Copy Plan Link</button>
       </div>
       <p class="field-hint" id="handoff-copy-status" hidden></p>
+      <p class="notice" id="plan-link-note">Plan links contain only non-identifying scenario settings (regimen or preset, weather, cycle day, and view preferences). They never contain names, notes, log entries, or any private patient information.</p>
+      <p class="field-hint" id="plan-copy-status" hidden></p>
     </section>
   </main>
 

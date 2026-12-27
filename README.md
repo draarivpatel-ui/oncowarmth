@@ -52,8 +52,16 @@ Built for the **CodeTheCure Winter Hackathon: Advancing the Future of Oncology**
    - Last 24h temperature and symptom log with timestamps, F and C conversions, and flagged readings clearly marked. A blank or unassessed temperature reads "No temperature recorded", never an invented 98.6 F.
    - "Questions for the Oncology Team" checklist plus blank write-in lines for clinic phone, pharmacist, and caregiver shift notes. Zero personal data is prefilled.
    - Live preview panel, clean one-page `@media print` call card via `window.print()`, and a safe plain-text copy/download export. The ML numeric score is hidden when urgent or unassessed, and the educational planning disclaimer prints at the footer.
-7. **Show me tour**: a 6-step, non-blocking docked tour with a Reset Demo button.
-8. **Accessibility-first UI**: warm clinical-editorial aesthetic, light/dark themes, Large-Text Caregiver Mode (20px base), WCAG AA contrast, keyboard navigation with visible focus, `prefers-reduced-motion` support, `[hidden] { display: none !important; }`, and mobile tap targets of at least 44px including a "Log a symptom" jump button in the hero.
+7. **7-Day Cold-Sensitivity & Symptom Pattern Strip** (`src/engine/seven-day-strip.js`)
+   - A pure SVG strip visualizing logged or preset symptom and comfort entries across 7 consecutive cycle days beside ambient temperature and post-infusion day markers.
+   - Highlights the oxaliplatin days 1-5 acute window and marks the Moderate floor honestly with a dashed indicator whenever it is actually applied; non-oxaliplatin regimens never show the floor.
+   - Aligns logged symptoms to days by recency (newest on the current cycle day) and preserves the "DEMO DATA, NOT A PATIENT" stamp on preset data. All dynamic SVG text is HTML-escaped and the text caption is assigned via `textContent`.
+8. **Shareable Caregiver Plan Links** (`src/engine/share-link.js`)
+   - Zero-backend `#plan=` URL hash links that encode only non-identifying scenario settings (regimen or preset, cold-weather exposure parameters, and handoff view preferences) with a Copy Plan Link button and a WCAG AA `.copied` confirmation state.
+   - Links never contain names, notes, log entries, ML scores, or any private patient information, and the UI states this next to the button.
+   - Decoding is strictly validated and fuzzed against 40+ hostile and malformed payloads, so bad links fall back safely to the default scenario with zero console errors.
+9. **Show me tour**: a 6-step, non-blocking docked tour with a Reset Demo button.
+10. **Accessibility-first UI**: warm clinical-editorial aesthetic, light/dark themes, Large-Text Caregiver Mode (20px base), WCAG AA contrast, keyboard navigation with visible focus, `prefers-reduced-motion` support, `[hidden] { display: none !important; }`, and mobile tap targets of at least 44px including a "Log a symptom" jump button in the hero.
 
 ## Quick start
 
@@ -67,7 +75,7 @@ No build step, no dependencies, no backend.
 python3 -m http.server 8000
 # then visit http://localhost:8000
 
-# Run the test suite (1141 deterministic tests)
+# Run the test suite (1228 deterministic tests)
 npm test
 
 # Run the static hygiene checks
@@ -82,7 +90,7 @@ Requires Node.js >= 20 only for tests and checks. The app itself is plain HTML, 
 index.html              App shell and all UI copy
 styles.css              Themes, layout, print styles, accessibility rules
 manifest.webmanifest    PWA manifest with local 192 and 512 icons
-sw.js                   Service worker (cache prefix oncowarmth-v9 only)
+sw.js                   Service worker (cache prefix oncowarmth-v10 only)
 .nojekyll               0-byte file for static hosts
 icons/                  Locally generated PNG icons (192, 512)
 src/
@@ -98,8 +106,10 @@ src/
     presets.js          Four curated personas
     export.js           CSV, canonical JSON, printable handoff builders
     handoff.js          Shift Handoff Card model, text, and HTML builders
+    share-link.js       Strict #plan= share-link codec (non-identifying only)
+    seven-day-strip.js  Pure 7-day strip model, SVG builder, and caption
 scripts/check.mjs       Static hygiene checker
-tests/*.test.mjs        1141 deterministic Node tests
+tests/*.test.mjs        1228 deterministic Node tests
 ```
 
 Hard constraints honored throughout:
@@ -108,7 +118,7 @@ Hard constraints honored throughout:
 - Zero calls to the platform random generator anywhere; all synthetic data comes from seeded mulberry32 streams.
 - Zero em dashes or en dashes in documentation and UI copy.
 - Zero absolute home-directory paths and zero personal PII (age, school, state).
-- Service worker cache names use the `oncowarmth-v9` prefix only.
+- Service worker cache names use the `oncowarmth-v10` prefix only.
 
 ## How the engines work
 
@@ -135,6 +145,10 @@ Hard constraints honored throughout:
 **Export consistency.** Every export computes logged urgent entries from the caregiver log. If any exist, the printable handoff prints an URGENT box at the top with timestamp, temperature, and symptom, the JSON report carries the same urgent summary, and the CSV carries a triage summary line. "No urgent red flags" text appears only when current inputs and log entries are both clear and a valid temperature was entered. The CSV boundary line is RFC-4180 quoted so its commas never split columns, JSON coerces any undefined to null so an export never throws, and printouts use human-readable local times.
 
 **Shift Handoff Card.** The Shift Handoff Card compiles live session state into a scan-friendly caregiver and ER handoff summary. The top safety banner mirrors the active tier: 911-tier flags (breathing trouble, confusion, chest pain, bleeding) produce the emergency banner, fever or chills produce the oncology-line banner with the fever-reducer warning, an unassessed temperature produces a Monitor-tier notice, and an unacknowledged 24-hour logged emergency stays visible regardless of later normal readings. The regimen section shows the active regimen and cycle day with an oxaliplatin days 1-5 cold-avoidance callout. The last-24h log shows timestamps, F and C conversions, and flagged readings; a blank temperature reads "No temperature recorded", never an invented value. A questions checklist and blank write-in lines (clinic phone, pharmacist, shift notes) are included with zero personal data prefilled. The card renders in a live preview panel, prints as a clean one-page call card via `window.print()` with `@media print` styling, and exports as safe plain text for copy or download. The ML numeric score is hidden when urgent or unassessed, and the educational planning disclaimer prints at the footer.
+
+**Shareable plan links.** A plan link encodes only non-identifying scenario settings into the `#plan=` URL hash: the selected regimen or curated preset, the cold-weather exposure parameters (air temperature, wind, cycle day, cycle count, outdoor exposure minutes, contact exposures), and handoff view preferences (theme and large-text caregiver mode). The wire format is a versioned `key=value` pair string with strict per-field validation against the planner form's own ranges. Decoding never throws: any malformed, duplicated, out-of-range, wrong-typed, or hostile payload (fuzzed against 40+ cases including XSS, prototype-pollution, and PHI-injection attempts) returns a safe failure and the app falls back to the default scenario with zero console errors. Links never carry names, notes, log entries, or ML scores.
+
+**7-day pattern strip.** The strip computes an honest 7-day model from the live scenario and caregiver log. Each of 7 consecutive cycle-day columns shows the post-infusion day marker (with the oxaliplatin days 1-5 acute window highlighted), the Thermal Trigger Risk Index bar for that day under the current weather colored by severity band, a dashed Moderate-floor marker whenever the oxaliplatin floor is actually applied, the cold-sensitivity percentage, the planned ambient temperature, and a symptom dot for any log entry aligned by recency (newest on the current cycle day). Preset data carries the "DEMO DATA, NOT A PATIENT" stamp. The model and SVG builder are pure functions; all dynamic SVG text is HTML-escaped and the text caption is assigned via `textContent`.
 
 **Standards versus heuristics.** The wind chill formula (National Weather Service), the febrile neutropenia threshold of oral temperature >= 100.4 F / 38.0 C (CDC guidance for people with cancer: https://www.cdc.gov/cancer-preventing-infections/patients/fever.html), and the oxaliplatin acute cold dysesthesia window peaking in days 1 to 5 post-infusion (N08CB trial, 346 patients on FOLFOX: https://pubmed.ncbi.nlm.nih.gov/26282635/) are established standards. The Gaussian curve shapes (sigma 2.5), the 0.15 baseline increment per additional cycle, the 0.35 / 0.30 / 0.35 contact factor weights, the general cold-comfort value, and the illustrative ANC values (3000 baseline, 500 nadir) are educational heuristic parameters chosen for demonstration. They are not published constants, are not fitted to patient data, and no literature citation is claimed for them.
 
@@ -181,8 +195,8 @@ The full 10-bin reliability table (bin range, count, mean predicted probability,
 
 ## Tests and static checks
 
-- `npm test` runs **1141 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, regimen-gated sensitivity curves and the oxaliplatin days 1-5 Moderate floor with always-on guidance, risk index bounds and monotonicity, ANC curve bounds and nadir placement across 7/14/21-day cycles, temperature parsing (blank to null, invalid ranges, Celsius hints, F/C conversion), the 100.4 F / 38.0 C fever threshold, tiered 911 and oncology-line guidance for all seven red flags, 24-hour logged-emergency persistence until acknowledgment, unread-notes "not assessed" exports, export contradiction prevention across CSV/JSON/handoff, ML score hiding and probability capping, honest ML baselines, exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs through the full split+train pipeline), 10-bin ECE and reliability table correctness, seeded bootstrap 95% CI determinism and containment, all four presets, CSV/JSON/printable exports, Shift Handoff Card generation across urgent-911, urgent-fever, 24h-persisted urgent, blank/unassessed temp (zero fake 98.6), oxaliplatin days 1-5 cold guidance, ML hiding when urgent, safe text escaping, abstract word count limit, chart math, colorblind-safe chart and ribbon pattern encoding, single-live-region accessibility structure, storage behavior, PRNG reference sequences, and full-pipeline determinism.
-- `npm run check` runs **42 static checks** (`scripts/check.mjs`): syntax check on every JS/MJS file, zero external runtime URLs, zero platform random calls, zero absolute home paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, package.json contract, manifest validity, service worker cache prefix, boundary statement presence, and ES module named-import verification (87 named imports verified across 11 modules).
+- `npm test` runs **1228 deterministic tests** (`node --test tests/*.test.mjs`) covering wind chill formula values and monotonicity, regimen-gated sensitivity curves and the oxaliplatin days 1-5 Moderate floor with always-on guidance, risk index bounds and monotonicity, ANC curve bounds and nadir placement across 7/14/21-day cycles, temperature parsing (blank to null, invalid ranges, Celsius hints, F/C conversion), the 100.4 F / 38.0 C fever threshold, tiered 911 and oncology-line guidance for all seven red flags, 24-hour logged-emergency persistence until acknowledgment, unread-notes "not assessed" exports, export contradiction prevention across CSV/JSON/handoff, ML score hiding and probability capping, honest ML baselines, exposure index ordering, ML held-out metrics (ROC-AUC > 0.85, beating baseline, zero-leakage proofs through the full split+train pipeline), 10-bin ECE and reliability table correctness, seeded bootstrap 95% CI determinism and containment, all four presets, CSV/JSON/printable exports, Shift Handoff Card generation across urgent-911, urgent-fever, 24h-persisted urgent, blank/unassessed temp (zero fake 98.6), oxaliplatin days 1-5 cold guidance, ML hiding when urgent, safe text escaping, abstract word count limit, chart math, colorblind-safe chart and ribbon pattern encoding, single-live-region accessibility structure, storage behavior, PRNG reference sequences, share-link round-trip plus a 40+ hostile-payload fuzz corpus and seeded byte fuzz, 7-day strip model/SVG builder with oxaliplatin floor and demo-stamp proofs and escaping safety, the ML-hide invariant on new surfaces, the `.copied` contrast state, and full-pipeline determinism.
+- `npm run check` runs **44 static checks** (`scripts/check.mjs`): syntax check on every JS/MJS file, zero external runtime URLs, zero platform random calls, zero absolute home paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, package.json contract, manifest validity, service worker cache prefix, boundary statement presence, and ES module named-import verification (103 named imports verified across 13 modules).
 
 ## Accessibility
 
@@ -195,7 +209,7 @@ The full 10-bin reliability table (bin range, count, mean predicted probability,
 
 ## Privacy
 
-All data stays on the device. The only persistence is `localStorage` (caregiver log, theme, large-text preference, and the urgent-care-team acknowledgment). There are no accounts, no servers, no analytics, and no network requests after the initial page load (the service worker caches the app shell for offline use).
+All data stays on the device. The only persistence is `localStorage` (caregiver log, theme, large-text preference, and the urgent-care-team acknowledgment). There are no accounts, no servers, no analytics, and no network requests after the initial page load (the service worker caches the app shell for offline use). Shareable plan links encode only non-identifying scenario settings in the URL hash and never contain names, notes, log entries, or any private patient information.
 
 ## AI disclosure
 

@@ -74,6 +74,8 @@ const REQUIRED = [
   'src/engine/presets.js',
   'src/engine/export.js',
   'src/engine/handoff.js',
+  'src/engine/share-link.js',
+  'src/engine/seven-day-strip.js',
   'scripts/check.mjs'
 ];
 
@@ -243,11 +245,11 @@ check('manifest.webmanifest parses with app name and start_url', manifestOk);
 let swOk = false;
 try {
   const sw = readRoot('sw.js');
-  swOk = sw.includes('oncowarmth-v9') && sw.includes('addEventListener');
+  swOk = sw.includes('oncowarmth-v10') && sw.includes('addEventListener');
 } catch (err) {
   swOk = false;
 }
-check('sw.js uses the oncowarmth-v9 cache prefix', swOk);
+check('sw.js uses the oncowarmth-v10 cache prefix', swOk);
 
 // ---------- 12. educational boundary statement presence ----------
 
