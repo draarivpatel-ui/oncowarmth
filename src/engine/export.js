@@ -337,15 +337,24 @@ export function buildHandoffHtml(state) {
   };
 
   // URGENT box at the very top whenever an ACTIVE safety event exists,
-  // led by the single resolver's severity-first winner.
+  // led by the single resolver's severity-first winner. The heading names
+  // the winning source so the print never misattributes the banner (v15.1).
   let urgentBox = '';
   if (resolved.urgent) {
     const items = activeEvents.map(describeEntry).join('');
     const banner = resolved.banner || TRIAGE_BANNER;
     const heading =
-      activeEvents.length > 0
-        ? 'URGENT logged red flags (' + activeEvents.length + ' active):'
-        : 'URGENT current red flags:';
+      resolved.source === 'current'
+        ? 'URGENT current red flags' +
+          (activeEvents.length > 0
+            ? ' (plus ' +
+              activeEvents.length +
+              ' active logged ' +
+              (activeEvents.length === 1 ? 'entry' : 'entries') +
+              ')'
+            : '') +
+          ':'
+        : 'URGENT logged red flags (' + activeEvents.length + ' active):';
     urgentBox =
       '<div class="urgent"><p><strong>' +
       escapeHtml(heading) +

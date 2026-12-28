@@ -2625,7 +2625,10 @@ input[type='range'] {
     break-inside: avoid;
   }
 
-  /* Bilingual quick-reference print line: compact single line on the call sheet */
+  /* Bilingual quick-reference print lines: one complete instruction segment
+     per line (v15.1 P1). Segments wrap as whole sentences instead of
+     clipping, so the Spanish emergency instructions are never cut
+     mid-sentence on US Letter or A4. */
 
   #print-area .handoff-quickref-print-line {
     margin: 0.1rem 0 0;
@@ -2634,9 +2637,8 @@ input[type='range'] {
     font-size: 7pt;
     line-height: 1.15;
     color: #64525d;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    overflow-wrap: anywhere;
     break-inside: avoid;
   }
 }

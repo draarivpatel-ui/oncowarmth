@@ -33,25 +33,16 @@ import {
 } from './export.js';
 import {
   TRIAGE_BANNER,
-  EMERGENCY_BANNER,
-  HYPOTHERMIA_BANNER,
-  GUIDANCE_911,
-  GUIDANCE_FEVER,
-  GUIDANCE_HYPOTHERMIA,
   GUIDANCE_TEMP_MISSING,
   GUIDANCE_TEMP_INVALID,
   GUIDANCE_NO_FLAGS,
   FEVER_THRESHOLD_F,
   FEVER_THRESHOLD_C,
-  EMERGENCY_911_FLAGS,
   URGENT_WINDOW_MS,
   TIER_NONE,
   TIER_HYPOTHERMIA,
-  TIER_ONCOLOGY,
   TIER_911,
-  tierRank,
   evaluationTier,
-  entryTier,
   tierBanner,
   tierGuidance,
   resolveActiveTriage,
@@ -80,81 +71,71 @@ export const HANDOFF_WRITE_IN_LINES = [
 
 // ---------- Safety banner ----------
 
-// Determine the top safety banner tier from the current red flags and the
-// derived urgent state. This reuses the single shared severity-first
-// resolver semantics (P0-1): an unacknowledged emergency-911 event is never
-// displaced by a later oncology-tier fever, and the hypothermia guard
-// (P0-3) outranks "none" while sitting below the oncology tier.
+// Determine the top safety banner for the handoff from the SINGLE shared
+// severity-first resolver (P0-1, v15.1 follow-up). Every surface (hero, log
+// banner, live status, call card, handoff, clinic print) consumes the exact
+// same resolveActiveTriage result, so an unacknowledged emergency-911 event
+// is never displaced or contradicted by a later oncology-tier fever, and an
+// acknowledged higher-tier entry can never lend its banner to a lower-tier
+// active winner.
+//
+// Resolution inputs, in priority order:
+//   1. logEntries + acknowledgedAt supplied: recalculated authoritatively at
+//      build/print time from the raw inputs (same as the clinic print).
+//   2. urgentState supplied (a resolveActiveTriage / deriveUrgentState
+//      result): its classified active/acknowledged/historical entries are
+//      re-resolved together with the current red flags.
+//   3. Neither: the current red flags alone.
 //
 // Tier names returned here keep the historical '911' / 'oncology' /
 // 'monitor' / 'clear' vocabulary used by the print stylesheet, plus
 // 'hypothermia' for the low-temperature guard.
-export function handoffSafetyBanner({ redFlags, urgentState }) {
-  const flags = redFlags || { urgent: false, reasons: [], reasonLabels: [], tempAssessed: false, guidance: '' };
-  const urgent = urgentState || null;
-
+export function handoffSafetyBanner({
+  redFlags,
+  urgentState,
+  logEntries,
+  acknowledgedAt = null,
+  now = Date.now()
+}) {
+  const flags =
+    redFlags || { urgent: false, reasons: [], reasonLabels: [], tempAssessed: false, guidance: '' };
   const currentTier = evaluationTier(flags);
-  const logTier =
-    urgent && urgent.logUrgent
-      ? urgent.tier && urgent.source === 'log'
-        ? urgent.tier
-        : entryTier(urgent.latestEntry)
-      : TIER_NONE;
+  const current = currentTier !== TIER_NONE ? flags : null;
+  const ack =
+    typeof acknowledgedAt === 'string'
+      ? acknowledgedAt
+      : urgentState && typeof urgentState.acknowledgedAt === 'string'
+        ? urgentState.acknowledgedAt
+        : null;
 
-  // Severity first: a higher-tier unacknowledged log event beats a
-  // lower-tier current event; current inputs win ties (they are now).
-  const currentWins =
-    currentTier !== TIER_NONE && tierRank(currentTier) >= tierRank(logTier);
-
-  if (currentWins) {
-    if (currentTier === TIER_911) {
-      return {
-        tier: '911',
-        urgent: true,
-        banner: EMERGENCY_BANNER,
-        guidance: GUIDANCE_911,
-        reasons: flags.reasonLabels || [],
-        source: 'current'
-      };
-    }
-    if (currentTier === TIER_HYPOTHERMIA) {
-      return {
-        tier: 'hypothermia',
-        urgent: true,
-        banner: HYPOTHERMIA_BANNER,
-        guidance: GUIDANCE_HYPOTHERMIA,
-        reasons: [],
-        source: 'current'
-      };
-    }
-    return {
-      tier: 'oncology',
-      urgent: true,
-      banner: flags.banner || TRIAGE_BANNER,
-      guidance: flags.guidance || GUIDANCE_FEVER,
-      reasons: flags.reasonLabels || [],
-      source: 'current'
-    };
+  let resolved;
+  if (Array.isArray(logEntries)) {
+    resolved = resolveActiveTriage({ current, logEntries, acknowledgedAt: ack }, now);
+  } else if (urgentState && Array.isArray(urgentState.activeEntries)) {
+    // Backwards-compatible path for callers that pass only a derived urgent
+    // state: re-resolve the classified safety entries it carries together
+    // with the current red flags.
+    const entries = [].concat(
+      urgentState.activeEntries || [],
+      urgentState.acknowledgedEntries || [],
+      urgentState.historicalEntries || []
+    );
+    resolved = resolveActiveTriage({ current, logEntries: entries, acknowledgedAt: ack }, now);
+  } else {
+    resolved = resolveActiveTriage({ current }, now);
   }
 
-  // A logged emergency within the last 24 hours that has not been
-  // acknowledged stays visible on the handoff. The winning entry comes from
-  // the shared resolver so an acknowledged higher-tier entry can never lend
-  // its banner to a lower-tier active winner.
-  if (logTier !== TIER_NONE && urgent) {
-    const entry = urgent.winningEntry || urgent.latestEntry;
-    if (entry) {
-      const tier = logTier;
-      return {
-        tier: tier === TIER_911 ? '911' : tier === TIER_HYPOTHERMIA ? 'hypothermia' : 'oncology',
-        urgent: true,
-        banner: entry.banner || tierBanner(tier) || TRIAGE_BANNER,
-        guidance: tierGuidance(tier),
-        reasons: entry.reasonLabels || [],
-        source: 'log',
-        latestEntry: entry
-      };
-    }
+  if (resolved.urgent) {
+    const tier = resolved.tier;
+    return {
+      tier: tier === TIER_911 ? '911' : tier === TIER_HYPOTHERMIA ? 'hypothermia' : 'oncology',
+      urgent: true,
+      banner: resolved.banner || tierBanner(tier) || TRIAGE_BANNER,
+      guidance: resolved.guidance || tierGuidance(tier),
+      reasons: resolved.reasons || [],
+      source: resolved.source,
+      latestEntry: resolved.winningEntry || null
+    };
   }
 
   // No urgency: report the honest monitoring status.
@@ -340,7 +321,15 @@ export function buildShiftHandoffModel(state = {}) {
   const checklistMask = Number.isInteger(state.checklistMask) ? state.checklistMask : 0;
   const timelineCycle = Number.isInteger(state.timelineCycle) ? state.timelineCycle : 1;
 
-  const safety = handoffSafetyBanner({ redFlags, urgentState });
+  const safety = handoffSafetyBanner({
+    redFlags,
+    urgentState,
+    logEntries,
+    acknowledgedAt: state.acknowledgedAt,
+    now: Number.isFinite(state.now)
+      ? state.now
+      : Date.parse(state.generatedAt) || Date.now()
+  });
   const regimen = handoffRegimenInfo({ thermalRisk });
   const tempLog = handoffTemperatureLog({
     logEntries,

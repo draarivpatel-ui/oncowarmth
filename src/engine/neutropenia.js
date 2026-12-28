@@ -518,6 +518,53 @@ export function resolveActiveTriage(
   };
 }
 
+// Per-row caregiver-log banner resolution (v15.1 P0 follow-up). Every
+// visible log row consumes the SAME severity-first resolveActiveTriage
+// result as the hero, live status, call card, handoff, and clinic print:
+// an ACTIVE row renders the resolved winning banner, never its own lower
+// tier, so "Call Oncology Triage Line Now" can never appear on any visible
+// banner while an unacknowledged 911 emergency is active. Acknowledged and
+// historical rows render a status label with NO current call instruction.
+// Returns null for rows that are not safety events at all.
+//   entry:    the log entry being rendered
+//   resolved: a resolveActiveTriage (or deriveUrgentState) result computed
+//             from the same log array; when omitted, the row falls back to
+//             its own stored banner for legacy callers.
+export function logRowBanner(entry, resolved = null) {
+  if (!entryIsSafetyEvent(entry)) {
+    return null;
+  }
+  const lists = resolved || {};
+  const inList = (list) =>
+    Array.isArray(list) &&
+    list.some(
+      (item) =>
+        item === entry ||
+        (item && entry && typeof item.timestamp === 'string' && item.timestamp === entry.timestamp)
+    );
+  if (inList(lists.activeEntries)) {
+    return {
+      status: 'active',
+      banner:
+        (resolved && resolved.urgent && resolved.banner) ||
+        entry.banner ||
+        tierBanner(entryTier(entry)) ||
+        TRIAGE_BANNER
+    };
+  }
+  if (inList(lists.acknowledgedEntries)) {
+    return { status: 'acknowledged', banner: null };
+  }
+  if (inList(lists.historicalEntries)) {
+    return { status: 'historical', banner: null };
+  }
+  // Legacy caller without a resolved state: keep the row's own stored banner.
+  return {
+    status: 'active',
+    banner: entry.banner || tierBanner(entryTier(entry)) || TRIAGE_BANNER
+  };
+}
+
 // Backwards-compatible wrapper kept for older call sites and tests. New code
 // should call resolveActiveTriage directly.
 export function deriveUrgentState(

@@ -368,18 +368,30 @@ export function buildQuickReferencePrintHtml(model) {
   return parts.join('\n');
 }
 
-// Compact print summary for the call sheet. Carries REAL localized
-// emergency instructions in the active language (P2), not just a language
-// marker, plus the acute-window line when applicable and the demo stamp.
-export function buildQuickReferencePrintLine(model) {
+// Compact print summary segments for the call sheet, one complete
+// instruction per segment (v15.1 P1). Each segment is a full sentence in the
+// active language, so the print layout wraps whole segments and the Spanish
+// emergency instructions can never be cut mid-instruction on US Letter or
+// A4. Carries REAL localized emergency instructions (P2), not just a
+// language marker, plus the acute-window line when applicable and the demo
+// stamp.
+export function buildQuickReferencePrintSegments(model) {
   const c = model.content;
   const langTag = model.lang === 'es' ? 'ES' : 'EN';
-  const segments = ['Quick ref ' + langTag + ': ' + c.printEmergencyLine];
+  const segments = ['Quick ref ' + langTag + ': ' + c.printEmergencyLine + '.'];
   if (model.showOxaliplatinAcute) {
-    segments.push(c.printAcuteLine);
+    segments.push(c.printAcuteLine + '.');
   }
   if (model.demoData && model.demoDataStamp) {
     segments.push(model.demoDataStamp);
   }
-  return segments.join('; ') + '.';
+  return segments;
+}
+
+// Single-string form of the print summary, kept for callers that render the
+// whole summary as one string. Built from the same complete segments and
+// always ends with sentence punctuation.
+export function buildQuickReferencePrintLine(model) {
+  const joined = buildQuickReferencePrintSegments(model).join(' ');
+  return /[.!?]$/.test(joined) ? joined : joined + '.';
 }

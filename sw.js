@@ -1,16 +1,16 @@
 // OncoWarmth service worker. Scoped cache names use the "oncowarmth-" namespace;
-// active cache is "oncowarmth-v15-shell" and older "oncowarmth-*" caches are pruned on activate.
+// active cache is "oncowarmth-v16-shell" and older "oncowarmth-*" caches are pruned on activate.
 // The app shell is precached so the entire experience works offline after first load.
 //
-// v15 upgrade path (P1 #16): fetches are NETWORK-FIRST with a cache fallback,
-// so a returning v14 user picking up the new worker revalidates every shell
+// v16 upgrade path (v15.1, P1 #16): fetches are NETWORK-FIRST with a cache fallback,
+// so a returning v15 user picking up the new worker revalidates every shell
 // file against the network instead of being served the stale cache-first
 // shell forever. Offline reloads still resolve from the versioned
-// "oncowarmth-v15-shell" cache, and successful network responses refresh the
+// "oncowarmth-v16-shell" cache, and successful network responses refresh the
 // cache in the background.
 
 const CACHE_SCOPE = 'oncowarmth-';
-const CACHE_NAME = 'oncowarmth-v15-shell';
+const CACHE_NAME = 'oncowarmth-v16-shell';
 
 const APP_SHELL = [
   './',

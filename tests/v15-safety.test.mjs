@@ -17,6 +17,7 @@ import {
   evaluationTier,
   entryTier,
   tierRank,
+  logRowBanner,
   TIER_NONE,
   TIER_HYPOTHERMIA,
   TIER_ONCOLOGY,
@@ -40,7 +41,7 @@ import {
   ML_HYPOTHERMIA_NOTICE,
   runDemo
 } from '../src/engine/ml-triage.js';
-import { handoffMlNote, handoffRegimenInfo, buildShiftHandoffHtml, buildShiftHandoffText } from '../src/engine/handoff.js';
+import { handoffMlNote, handoffRegimenInfo, handoffSafetyBanner, buildShiftHandoffHtml, buildShiftHandoffText } from '../src/engine/handoff.js';
 import {
   buildCsv,
   buildHandoffHtml,
@@ -51,7 +52,7 @@ import {
 } from '../src/engine/export.js';
 import { neutralizeCsvCell, buildVisitSummaryCsv } from '../src/engine/visit-export.js';
 import { computeThermalRisk, clampCycleDay, MODERATE_FLOOR } from '../src/engine/thermal-risk.js';
-import { buildQuickReferenceModel, buildQuickReferencePrintLine, QUICK_REFERENCE_CONTENT } from '../src/engine/quick-reference.js';
+import { buildQuickReferenceModel, buildQuickReferencePrintLine, buildQuickReferencePrintSegments, QUICK_REFERENCE_CONTENT } from '../src/engine/quick-reference.js';
 import { CHECKLIST_ITEMS } from '../src/engine/readiness-checklist.js';
 import { buildSevenDayModel, buildSevenDayStrip, localDayOffset } from '../src/engine/seven-day-strip.js';
 import { buildLineChart } from '../src/charts.js';
@@ -739,4 +740,226 @@ test('evaluationTier reads the tier field from fresh evaluations', () => {
   assert.equal(evaluationTier(evaluateRedFlags({ tempF: 100.6 })), TIER_ONCOLOGY);
   assert.equal(evaluationTier(evaluateRedFlags({ tempF: 94 })), TIER_HYPOTHERMIA);
   assert.equal(evaluationTier(evaluateRedFlags({ tempF: 98.6 })), TIER_NONE);
+});
+
+// ---------- v15.1 P0: every banner surface consumes the shared resolver ----------
+
+function chestPainThenFeverLog() {
+  return [
+    logEntry({
+      timestamp: T1,
+      symptom: 'Chest pain or pressure',
+      triage: true,
+      banner: EMERGENCY_BANNER,
+      tier: TIER_911,
+      reasonLabels: ['Chest pain or pressure']
+    }),
+    logEntry({
+      timestamp: T2,
+      tempF: 100.4,
+      symptom: 'None',
+      triage: true,
+      banner: TRIAGE_BANNER,
+      tier: TIER_ONCOLOGY,
+      reasonLabels: ['Oral temperature of 100.4 F (38.0 C) or higher']
+    })
+  ];
+}
+
+test('v15.1 P0: log rows render the resolved 911 banner after chest pain then fever', () => {
+  const log = chestPainThenFeverLog();
+  const resolved = resolveActiveTriage({ current: null, logEntries: log }, NOW);
+  const row1 = logRowBanner(log[0], resolved);
+  const row2 = logRowBanner(log[1], resolved);
+  assert.equal(row1.status, 'active');
+  assert.equal(row2.status, 'active');
+  assert.equal(row1.banner, EMERGENCY_BANNER);
+  assert.equal(
+    row2.banner,
+    EMERGENCY_BANNER,
+    'the newer fever row must not show the oncology banner while the 911 is active'
+  );
+  assert.notEqual(row1.banner, TRIAGE_BANNER);
+  assert.notEqual(row2.banner, TRIAGE_BANNER);
+});
+
+test('v15.1 P0: an active oncology-tier row still shows the triage banner when nothing higher is active', () => {
+  const log = [
+    logEntry({ timestamp: T1, tempF: 100.4, triage: true, banner: TRIAGE_BANNER, tier: TIER_ONCOLOGY })
+  ];
+  const resolved = resolveActiveTriage({ current: null, logEntries: log }, NOW);
+  const row = logRowBanner(log[0], resolved);
+  assert.equal(row.status, 'active');
+  assert.equal(row.banner, TRIAGE_BANNER);
+});
+
+test('v15.1 P0: acknowledged and historical rows carry no current call instruction', () => {
+  const log = [
+    logEntry({
+      timestamp: T1,
+      symptom: 'Chest pain or pressure',
+      triage: true,
+      banner: EMERGENCY_BANNER,
+      tier: TIER_911
+    }),
+    logEntry({ timestamp: T2, tempF: 100.4, triage: true, banner: TRIAGE_BANNER, tier: TIER_ONCOLOGY }),
+    logEntry({
+      timestamp: '2027-01-02T09:00:00.000Z',
+      tempF: 101.2,
+      triage: true,
+      banner: TRIAGE_BANNER,
+      tier: TIER_ONCOLOGY
+    })
+  ];
+  const resolved = resolveActiveTriage(
+    { current: null, logEntries: log, acknowledgedAt: '2027-01-04T09:30:00.000Z' },
+    NOW
+  );
+  const ackRow = logRowBanner(log[0], resolved);
+  const activeRow = logRowBanner(log[1], resolved);
+  const histRow = logRowBanner(log[2], resolved);
+  assert.equal(ackRow.status, 'acknowledged');
+  assert.equal(ackRow.banner, null, 'acknowledged rows show no call instruction');
+  assert.equal(activeRow.status, 'active');
+  assert.equal(activeRow.banner, TRIAGE_BANNER);
+  assert.equal(histRow.status, 'historical');
+  assert.equal(histRow.banner, null, 'historical rows show no call instruction');
+});
+
+test('v15.1 P0: non-safety log rows render no banner', () => {
+  const resolved = resolveActiveTriage({ current: null, logEntries: [] }, NOW);
+  assert.equal(logRowBanner(logEntry({ triage: false }), resolved), null);
+});
+
+test('v15.1 P0: the handoff safety banner consumes the shared resolver after chest pain then fever', () => {
+  const log = chestPainThenFeverLog();
+  const redFlags = evaluateRedFlags({ tempF: 98.6 });
+  const urgentState = resolveActiveTriage({ current: redFlags, logEntries: log }, NOW);
+  const banner = handoffSafetyBanner({ redFlags, urgentState });
+  assert.equal(banner.urgent, true);
+  assert.equal(banner.tier, '911');
+  assert.equal(banner.banner, EMERGENCY_BANNER);
+  assert.equal(banner.source, 'log');
+});
+
+test('v15.1 P0: an acknowledged 911 entry never lends its banner to an active fever', () => {
+  // Regression: the old handoff banner derivation read urgent.latestEntry
+  // (which includes acknowledged entries) and could show the 911 banner for
+  // an acknowledged event while only an oncology-tier fever was active.
+  const log = chestPainThenFeverLog();
+  const acknowledgedAt = '2027-01-04T09:30:00.000Z';
+  const redFlags = evaluateRedFlags({ tempF: 100.4 });
+  const urgentState = resolveActiveTriage({ current: redFlags, logEntries: log, acknowledgedAt }, NOW);
+  const banner = handoffSafetyBanner({ redFlags, urgentState });
+  assert.equal(banner.urgent, true);
+  assert.equal(banner.tier, 'oncology');
+  assert.equal(banner.banner, TRIAGE_BANNER);
+  assert.notEqual(banner.banner, EMERGENCY_BANNER);
+});
+
+test('v15.1 P0: handoff HTML and text show only the 911 banner after chest pain then fever', () => {
+  const log = chestPainThenFeverLog();
+  const state = {
+    generatedAt: '2027-01-04T12:00:00.000Z',
+    now: NOW,
+    redFlags: evaluateRedFlags({ tempF: 98.6 }),
+    urgentState: resolveActiveTriage({ current: null, logEntries: log }, NOW),
+    thermalRisk: computeThermalRisk({
+      tempF: 70,
+      windMph: 0,
+      cycleDay: 3,
+      cycleCount: 1,
+      exposureMinutes: 10,
+      regimen: 'other',
+      contacts: {}
+    }),
+    logEntries: log,
+    mlProbability: null
+  };
+  const html = buildShiftHandoffHtml(state);
+  const text = buildShiftHandoffText(state);
+  assert.ok(html.includes(EMERGENCY_BANNER));
+  assert.ok(!html.includes(TRIAGE_BANNER), 'no oncology banner anywhere in the handoff HTML');
+  assert.ok(text.includes(EMERGENCY_BANNER));
+  assert.ok(!text.includes(TRIAGE_BANNER), 'no oncology banner anywhere in the handoff text');
+});
+
+test('v15.1 P0: the clinic print urgent box shows only the resolved 911 banner', () => {
+  const state = {
+    generatedAt: '2027-01-04T12:00:00.000Z',
+    now: NOW,
+    neutropenia: { redFlags: evaluateRedFlags({ tempF: 98.6 }), exposureIndex: { index: 1 } },
+    thermalRisk: computeThermalRisk({
+      tempF: 70,
+      windMph: 0,
+      cycleDay: 3,
+      cycleCount: 1,
+      exposureMinutes: 10,
+      regimen: 'other',
+      contacts: {}
+    }),
+    logEntries: chestPainThenFeverLog()
+  };
+  const html = buildHandoffHtml(state);
+  assert.ok(html.includes(EMERGENCY_BANNER));
+  assert.ok(!html.includes(TRIAGE_BANNER), 'no oncology banner anywhere in the clinic print');
+  assert.ok(html.includes('URGENT logged red flags (2 active)'));
+});
+
+test('v15.1 P0: app.js renders log rows through the shared logRowBanner resolver helper', () => {
+  const src = readRoot('src/app.js');
+  assert.ok(src.includes('logRowBanner(entry, resolved)'));
+  assert.ok(
+    !src.includes('entry.banner || tierBanner(entryTier(entry))'),
+    'renderLog must not render the raw per-entry banner'
+  );
+});
+
+// ---------- v15.1 P1: Spanish print instructions never truncate ----------
+
+test('v15.1 P1: Spanish print segments carry the complete emergency instructions with zero truncation', () => {
+  const model = buildQuickReferenceModel({ lang: 'es', regimen: 'oxaliplatin', cycleDay: 3, demoData: true });
+  const segments = buildQuickReferencePrintSegments(model);
+  const joined = segments.join(' ');
+  // The complete Spanish emergency instruction appears verbatim.
+  assert.ok(joined.includes(QUICK_REFERENCE_CONTENT.es.printEmergencyLine));
+  assert.ok(joined.includes(QUICK_REFERENCE_CONTENT.es.printAcuteLine));
+  assert.ok(
+    joined.includes('No tome reductores de fiebre antes de llamar'),
+    'the final instruction clause is complete, not cut mid-sentence'
+  );
+  // Zero mid-sentence truncation markers.
+  assert.ok(!joined.includes('...'));
+  assert.ok(!joined.includes('\u2026'));
+  // Every segment is a complete sentence or the demo stamp.
+  for (const segment of segments) {
+    const isStamp = segment.includes('DEMO DATA');
+    assert.ok(isStamp || /[.!?]$/.test(segment), 'segment is cut mid-sentence: ' + segment);
+  }
+});
+
+test('v15.1 P1: English print segments stay complete and match the single-string form', () => {
+  const model = buildQuickReferenceModel({ lang: 'en', regimen: 'oxaliplatin', cycleDay: 3 });
+  const segments = buildQuickReferencePrintSegments(model);
+  const joined = segments.join(' ');
+  assert.ok(joined.includes(QUICK_REFERENCE_CONTENT.en.printEmergencyLine));
+  assert.ok(!joined.includes('...'));
+  assert.equal(buildQuickReferencePrintLine(model), joined);
+});
+
+test('v15.1 P1: print CSS wraps the quick-reference line instead of clipping it', () => {
+  const css = readRoot('styles.css');
+  const rule = css.match(/#print-area \.handoff-quickref-print-line \{[\s\S]*?\}/);
+  assert.ok(rule, 'quickref print rule not found');
+  assert.ok(!/nowrap/.test(rule[0]), 'print line must not force nowrap');
+  assert.ok(!/text-overflow/.test(rule[0]), 'print line must not ellipsize');
+  assert.ok(!/overflow:\s*hidden/.test(rule[0]), 'print line must not clip overflow');
+});
+
+// ---------- v15.1 P2: service worker cache bump ----------
+
+test('v15.1 P2: the service worker cache is oncowarmth-v16-shell', () => {
+  const sw = readRoot('sw.js');
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v16-shell'"));
+  assert.ok(!sw.includes('oncowarmth-v15-shell'));
 });

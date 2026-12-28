@@ -17,8 +17,8 @@ import {
   evaluateRedFlags,
   resolveActiveTriage,
   evaluationTier,
-  entryTier,
   tierBanner,
+  logRowBanner,
   cycleLengthValue,
   ANC_NOTICE,
   ANC_BASELINE,
@@ -98,7 +98,7 @@ import {
 import {
   buildQuickReferenceModel,
   renderQuickReferenceDom,
-  buildQuickReferencePrintLine,
+  buildQuickReferencePrintSegments,
   normalizeLang,
   quickRefToggleLabel,
   QUICK_REF_LANG_KEY
@@ -613,17 +613,23 @@ function renderNeutropenia(inputs) {
 
   const banner = $('#redflag-banner');
   if (banner) {
-    // Tier-based (P0-3): the hypothermia guard raises its own urgent banner
-    // outside the seven oncology flags.
-    const tier = evaluationTier(redFlags);
-    if (tier !== TIER_NONE) {
+    // v15.1 P0: the red-flag banner consumes the same severity-first resolver
+    // result as the hero and the live status, so a current oncology-tier
+    // input never shows "Call Oncology Triage Line Now" while an
+    // unacknowledged logged 911 emergency is active.
+    const resolved = resolveActiveTriage({
+      current: evaluationTier(redFlags) !== TIER_NONE ? redFlags : null,
+      logEntries: state.log,
+      acknowledgedAt: state.urgentAckAt
+    });
+    if (resolved.urgent) {
       banner.hidden = false;
-      const reasons = (redFlags.reasonLabels || []).join('; ');
+      const reasons = (resolved.reasons || []).join('; ');
       banner.innerHTML =
-        escapeHtml(redFlags.banner || tierBanner(tier) || TRIAGE_BANNER) +
+        escapeHtml(resolved.banner || tierBanner(resolved.tier) || TRIAGE_BANNER) +
         '<span class="redflag-reasons">' +
         (reasons ? 'Reasons: ' + escapeHtml(reasons) + '. ' : '') +
-        escapeHtml(redFlags.guidance) +
+        escapeHtml(resolved.guidance || '') +
         '</span>';
     } else {
       banner.hidden = true;
@@ -1016,6 +1022,16 @@ function renderLog() {
   if (!list) {
     return;
   }
+  // v15.1 P0: every log row consumes the SAME severity-first resolver result
+  // as the hero, live status, call card, handoff, and clinic print. An active
+  // row renders the resolved winning banner, never its own lower tier, so
+  // "Call Oncology Triage Line Now" can never appear on any visible banner
+  // while an unacknowledged 911 emergency is active.
+  const resolved = resolveActiveTriage({
+    current: state.neutropenia ? state.neutropenia.redFlags : null,
+    logEntries: state.log,
+    acknowledgedAt: state.urgentAckAt
+  });
   if (state.log.length === 0) {
     list.innerHTML = '<li class="log-empty">No entries yet. This log is stored only in this browser.</li>';
   } else {
@@ -1031,16 +1047,20 @@ function renderLog() {
         const provenance = entryProvenance(entry);
         const provenanceText =
           provenance === 'demo' ? 'demo preset example' : provenance === 'user' ? 'your entry' : 'entry';
-        const safetyEvent = Boolean(entry.triage || entry.hypothermia);
-        const urgentBanner = safetyEvent
-          ? entry.banner || tierBanner(entryTier(entry)) || TRIAGE_BANNER
-          : null;
+        const rowBanner = logRowBanner(entry, resolved);
+        const urgentHtml = rowBanner
+          ? rowBanner.status === 'active'
+            ? '<span class="log-urgent">URGENT: ' + escapeHtml(rowBanner.banner) + '</span>'
+            : rowBanner.status === 'acknowledged'
+              ? '<span class="log-urgent log-urgent-status">URGENT (acknowledged: care team contacted)</span>'
+              : '<span class="log-urgent log-urgent-status">URGENT (older than 24 hours: no current call instruction)</span>'
+          : '';
         return (
           '<li><span class="log-time">' + when + '</span><strong>' + tempText + '</strong><span>' +
           escapeHtml(entry.symptom === 'None' ? 'No symptom' : entry.symptom) + '</span>' +
           (entry.note ? '<span class="log-note">' + escapeHtml(entry.note) + '</span>' : '') +
           (unread ? '<span class="log-note">not assessed: this app does not read notes</span>' : '') +
-          (urgentBanner ? '<span class="log-urgent">URGENT: ' + escapeHtml(urgentBanner) + '</span>' : '') +
+          urgentHtml +
           '<span class="log-provenance">' + escapeHtml(provenanceText) + '</span>' +
           '</li>'
         );
@@ -1430,23 +1450,25 @@ function renderRiskStatus() {
 
 // A visible local alert right beside the symptom checkboxes (P1 #4), so the
 // action sits next to the input that triggered it instead of only in a distant
-// banner. Mirrors the same resolver tier as the live status.
+// banner. Mirrors the same shared resolver result as the live status (v15.1
+// P0), so it never contradicts an active higher-severity event.
 function renderSymptomLocalAlert(inputs) {
   const el = $('#symptom-local-alert');
   if (!el) {
     return;
   }
-  const redFlags = state.neutropenia ? state.neutropenia.redFlags : null;
-  const tier = redFlags ? evaluationTier(redFlags) : TIER_NONE;
-  if (tier === TIER_NONE) {
+  const resolved = state.urgentState;
+  if (!resolved || !resolved.urgent) {
     el.textContent = '';
     el.hidden = true;
     return;
   }
-  const banner = redFlags.banner || tierBanner(tier) || TRIAGE_BANNER;
-  const reasons = (redFlags.reasonLabels || []).join('; ');
+  const reasons = (resolved.reasons || []).join('; ');
   el.textContent =
-    banner + (reasons ? '. Reasons: ' + reasons : '') + '. ' + (redFlags.guidance || '');
+    (resolved.banner || tierBanner(resolved.tier) || TRIAGE_BANNER) +
+    (reasons ? '. Reasons: ' + reasons : '') +
+    '. ' +
+    (resolved.guidance || '');
   el.hidden = false;
 }
 
@@ -1512,19 +1534,26 @@ function handleLogSubmit(event) {
   });
   const tier = evaluationTier(evaluation);
 
-  // Present urgent instructions right away whenever the structured symptoms
-  // or a valid low temperature warrant them, even if the reading itself
-  // cannot be saved.
+  // v15.1 P0: the log triage banner consumes the same severity-first
+  // resolver as every other surface. The just-submitted evaluation competes
+  // as the current event against the existing log, so a lower-tier
+  // submission can never show "Call Oncology Triage Line Now" while an
+  // unacknowledged 911 emergency is active.
+  const submittedResolved = resolveActiveTriage({
+    current: tier !== TIER_NONE ? evaluation : null,
+    logEntries: state.log,
+    acknowledgedAt: state.urgentAckAt
+  });
   const triage = $('#log-triage');
   if (triage) {
-    if (tier !== TIER_NONE) {
+    if (submittedResolved.urgent) {
       triage.hidden = false;
-      const reasons = (evaluation.reasonLabels || []).join('; ');
+      const reasons = (submittedResolved.reasons || []).join('; ');
       triage.innerHTML =
-        escapeHtml(evaluation.banner || tierBanner(tier) || TRIAGE_BANNER) +
+        escapeHtml(submittedResolved.banner || tierBanner(submittedResolved.tier) || TRIAGE_BANNER) +
         '<span class="redflag-reasons">' +
         (reasons ? 'Reasons: ' + escapeHtml(reasons) + '. ' : '') +
-        escapeHtml(evaluation.guidance) +
+        escapeHtml(submittedResolved.guidance || '') +
         '</span>';
     } else {
       triage.hidden = true;
@@ -1817,19 +1846,20 @@ function fillHandoffPrintArea() {
   trendLine.textContent = buildTrendPrintLine(trendModel);
   // Compact one-line bilingual quick-reference summary, so the Caregiver
   // Call Sheet print DOM genuinely includes the quick reference exactly as
-  // the README and Devpost pack describe. Same single-line print styling.
-  const quickRefLine = document.createElement('p');
-  quickRefLine.className = 'handoff-quickref-print-line';
-  quickRefLine.textContent = buildQuickReferencePrintLine(
+  // the README and Devpost pack describe. v15.1 P1: one complete instruction
+  // segment per printed line, so the Spanish emergency instructions wrap as
+  // whole sentences and are never cut mid-instruction on US Letter or A4.
+  const quickRefSegments = buildQuickReferencePrintSegments(
     buildQuickReferenceModel(currentQuickReferenceConfig())
   );
   const card = area.querySelector('.handoff-card');
-  if (card) {
-    card.appendChild(trendLine);
-    card.appendChild(quickRefLine);
-  } else {
-    area.appendChild(trendLine);
-    area.appendChild(quickRefLine);
+  const target = card || area;
+  target.appendChild(trendLine);
+  for (const segment of quickRefSegments) {
+    const quickRefLine = document.createElement('p');
+    quickRefLine.className = 'handoff-quickref-print-line';
+    quickRefLine.textContent = segment;
+    target.appendChild(quickRefLine);
   }
 }
 
