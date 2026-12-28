@@ -136,6 +136,13 @@ export const HYPOTHERMIA_THRESHOLD_C = 35.0;
 export const HYPOTHERMIA_BANNER = 'Seek Urgent Medical Care Now: Body Temperature Below 95 F (35 C)';
 export const GUIDANCE_HYPOTHERMIA =
   'Body temperature below 95 F (35 C) needs urgent medical attention now. CDC winter-weather guidance calls for immediate medical care below 95 F. A low reading alone does not establish a diagnosis; call your care team or emergency services.';
+// When hypothermia co-occurs with oncology-tier flags (no 911 emergency),
+// the oncology call guidance is preserved and the hypothermia warning is
+// surfaced alongside it so a low reading is never silently masked (F1).
+export const GUIDANCE_FEVER_HYPOTHERMIA =
+  'Call your oncology line now. Do not take acetaminophen, ibuprofen or aspirin before talking with them. Body temperature below 95 F (35 C) also needs urgent medical attention now. Call your care team or emergency services.';
+export const GUIDANCE_ONCOLOGY_HYPOTHERMIA =
+  'Call your oncology line now. Body temperature below 95 F (35 C) also needs urgent medical attention now. Call your care team or emergency services.';
 
 // Severity tiers for the single shared triage resolver (P0-1). An
 // unacknowledged emergency-911 event is NEVER displaced by a later
@@ -225,10 +232,10 @@ export function evaluateRedFlags(input) {
     guidance = GUIDANCE_911;
     banner = EMERGENCY_BANNER;
   } else if (feverOrChills) {
-    guidance = GUIDANCE_FEVER;
+    guidance = hypothermia ? GUIDANCE_FEVER_HYPOTHERMIA : GUIDANCE_FEVER;
     banner = TRIAGE_BANNER;
   } else if (urgent) {
-    guidance = GUIDANCE_ONCOLOGY;
+    guidance = hypothermia ? GUIDANCE_ONCOLOGY_HYPOTHERMIA : GUIDANCE_ONCOLOGY;
     banner = TRIAGE_BANNER;
   } else if (hypothermia) {
     // The hypothermia warning replaces reassurance entirely.

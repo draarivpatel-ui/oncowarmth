@@ -25,7 +25,12 @@ import {
   TRIAGE_BANNER,
   HYPOTHERMIA_BANNER,
   GUIDANCE_911,
-  GUIDANCE_FEVER
+  GUIDANCE_FEVER,
+  GUIDANCE_ONCOLOGY,
+  GUIDANCE_HYPOTHERMIA,
+  GUIDANCE_NO_FLAGS,
+  GUIDANCE_FEVER_HYPOTHERMIA,
+  GUIDANCE_ONCOLOGY_HYPOTHERMIA
 } from '../src/engine/neutropenia.js';
 import { parseTemperature } from '../src/engine/temperature.js';
 import {
@@ -564,13 +569,88 @@ test('P1-8: quick reference print segments carry real localized emergency instru
 
 // ---------- SW cache bump ----------
 
-test('v16: service worker cache is oncowarmth-v17-shell', () => {
+test('v16: service worker cache is oncowarmth-v18-shell', () => {
   const sw = readRoot('sw.js');
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v17-shell'"));
-  assert.ok(!sw.includes("const CACHE_NAME = 'oncowarmth-v16-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v18-shell'"));
+  assert.ok(!sw.includes("const CACHE_NAME = 'oncowarmth-v17-shell'"));
 });
 
-test('v16: check script verifies oncowarmth-v17 cache prefix', () => {
+test('v16: check script verifies oncowarmth-v18 cache prefix', () => {
   const check = readRoot('scripts/check.mjs');
-  assert.ok(check.includes('oncowarmth-v17'));
+  assert.ok(check.includes('oncowarmth-v18'));
+});
+
+// ---------- v18 F1: hypothermia + oncology flags surface both warnings ----------
+
+test('v18 F1: 94.2 F + shaking chills surfaces both hypothermia and oncology guidance', () => {
+  const r = evaluateRedFlags({ tempF: 94.2, shakingChills: true });
+  assert.equal(r.hypothermia, true, 'hypothermia flag is set');
+  assert.equal(r.urgent, true, 'oncology flags make the evaluation urgent');
+  assert.equal(r.tier, TIER_ONCOLOGY, 'tier stays oncology_call (911 still outranks)');
+  assert.equal(r.banner, TRIAGE_BANNER, 'oncology triage banner is preserved');
+  assert.equal(r.guidance, GUIDANCE_FEVER_HYPOTHERMIA, 'combined guidance surfaces both warnings');
+  assert.ok(r.guidance.includes('oncology line'), 'oncology call guidance preserved');
+  assert.ok(r.guidance.includes('below 95 F'), 'hypothermia warning surfaced');
+  assert.ok(r.guidance.includes('acetaminophen'), 'fever-reducer warning preserved');
+  assert.notEqual(r.guidance, GUIDANCE_NO_FLAGS, 'reassurance is suppressed');
+  assert.notEqual(r.guidance, GUIDANCE_FEVER, 'plain fever guidance is not used when hypothermia co-occurs');
+  assert.notEqual(r.guidance, GUIDANCE_HYPOTHERMIA, 'hypothermia-only guidance is not used when oncology flags co-occur');
+});
+
+test('v18 F1: 94.2 F + persistent vomiting surfaces both hypothermia and oncology guidance', () => {
+  const r = evaluateRedFlags({ tempF: 94.2, persistentVomiting: true });
+  assert.equal(r.hypothermia, true, 'hypothermia flag is set');
+  assert.equal(r.urgent, true, 'oncology flags make the evaluation urgent');
+  assert.equal(r.tier, TIER_ONCOLOGY, 'tier stays oncology_call');
+  assert.equal(r.banner, TRIAGE_BANNER, 'oncology triage banner is preserved');
+  assert.equal(r.guidance, GUIDANCE_ONCOLOGY_HYPOTHERMIA, 'combined guidance surfaces both warnings');
+  assert.ok(r.guidance.includes('oncology line'), 'oncology call guidance preserved');
+  assert.ok(r.guidance.includes('below 95 F'), 'hypothermia warning surfaced');
+  assert.notEqual(r.guidance, GUIDANCE_NO_FLAGS, 'reassurance is suppressed');
+  assert.notEqual(r.guidance, GUIDANCE_ONCOLOGY, 'plain oncology guidance is not used when hypothermia co-occurs');
+});
+
+test('v18 F1: 911 still outranks hypothermia + oncology flags combined', () => {
+  const r = evaluateRedFlags({ tempF: 94.2, shakingChills: true, chestPain: true });
+  assert.equal(r.hypothermia, true, 'hypothermia flag is still recorded');
+  assert.equal(r.tier, TIER_911, '911 tier outranks oncology and hypothermia');
+  assert.equal(r.banner, EMERGENCY_BANNER, '911 banner is shown');
+  assert.equal(r.guidance, GUIDANCE_911, '911 guidance is shown');
+});
+
+test('v18 F1: 94.2 F + shaking chills still suppresses ML estimates via hypothermia flag', () => {
+  const r = evaluateRedFlags({ tempF: 94.2, shakingChills: true });
+  assert.equal(r.hypothermia, true, 'hypothermia flag drives ML suppression');
+  assert.equal(r.urgent, true, 'urgent flag also drives ML suppression');
+});
+
+test('v18 F1: hypothermia alone still uses HYPOTHERMIA_BANNER and GUIDANCE_HYPOTHERMIA', () => {
+  const r = evaluateRedFlags({ tempF: 94.2 });
+  assert.equal(r.hypothermia, true);
+  assert.equal(r.urgent, false);
+  assert.equal(r.tier, TIER_HYPOTHERMIA);
+  assert.equal(r.banner, HYPOTHERMIA_BANNER);
+  assert.equal(r.guidance, GUIDANCE_HYPOTHERMIA);
+});
+
+test('v18 F1: fever without hypothermia still uses plain GUIDANCE_FEVER', () => {
+  const r = evaluateRedFlags({ tempF: 100.4, shakingChills: true });
+  assert.equal(r.hypothermia, false);
+  assert.equal(r.guidance, GUIDANCE_FEVER, 'plain fever guidance when no hypothermia');
+});
+
+test('v18 F1: oncology flag without hypothermia still uses plain GUIDANCE_ONCOLOGY', () => {
+  const r = evaluateRedFlags({ tempF: 98.6, persistentVomiting: true });
+  assert.equal(r.hypothermia, false);
+  assert.equal(r.guidance, GUIDANCE_ONCOLOGY, 'plain oncology guidance when no hypothermia');
+});
+
+test('v18 F4: inputs-form carries novalidate matching the log form', () => {
+  const html = readRoot('index.html');
+  const inputsFormMatch = html.match(/<form id="inputs-form"[^>]*>/);
+  assert.ok(inputsFormMatch, 'inputs form exists');
+  assert.ok(inputsFormMatch[0].includes('novalidate'), 'inputs form has novalidate');
+  const logFormMatch = html.match(/<form id="log-form"[^>]*>/);
+  assert.ok(logFormMatch, 'log form exists');
+  assert.ok(logFormMatch[0].includes('novalidate'), 'log form has novalidate');
 });
