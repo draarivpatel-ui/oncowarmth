@@ -87,9 +87,10 @@ import {
 import {
   buildQuickReferenceModel,
   renderQuickReferenceDom,
+  buildQuickReferencePrintLine,
   normalizeLang,
-  QUICK_REF_LANG_KEY,
-  QUICK_REFERENCE_CONTENT
+  quickRefToggleLabel,
+  QUICK_REF_LANG_KEY
 } from './engine/quick-reference.js';
 import { buildLineChart, buildRiskGauge, buildCycleRibbon } from './charts.js';
 import {
@@ -1554,12 +1555,12 @@ function renderQuickReference() {
   }
   container.appendChild(renderQuickReferenceDom(model, document));
 
-  // Update the language toggle button label and pressed state.
+  // Update the language toggle button label and pressed state. The button
+  // displays the label of the language it switches TO: "Ver en español"
+  // while the card shows English, "View in English" while it shows Spanish.
   const toggle = $('#quick-ref-lang-toggle');
   if (toggle) {
-    const nextLang = model.lang === 'en' ? 'es' : 'en';
-    const nextContent = QUICK_REFERENCE_CONTENT[nextLang];
-    toggle.textContent = nextContent.switchLabel;
+    toggle.textContent = quickRefToggleLabel(model.lang);
     toggle.setAttribute('aria-pressed', model.lang === 'es' ? 'true' : 'false');
   }
 }
@@ -1590,11 +1591,21 @@ function fillHandoffPrintArea() {
   const trendLine = document.createElement('p');
   trendLine.className = 'handoff-trend-print-line';
   trendLine.textContent = buildTrendPrintLine(trendModel);
+  // Compact one-line bilingual quick-reference summary, so the Caregiver
+  // Call Sheet print DOM genuinely includes the quick reference exactly as
+  // the README and Devpost pack describe. Same single-line print styling.
+  const quickRefLine = document.createElement('p');
+  quickRefLine.className = 'handoff-quickref-print-line';
+  quickRefLine.textContent = buildQuickReferencePrintLine(
+    buildQuickReferenceModel(currentQuickReferenceConfig())
+  );
   const card = area.querySelector('.handoff-card');
   if (card) {
     card.appendChild(trendLine);
+    card.appendChild(quickRefLine);
   } else {
     area.appendChild(trendLine);
+    area.appendChild(quickRefLine);
   }
 }
 

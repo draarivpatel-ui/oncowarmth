@@ -7,7 +7,7 @@
 // the caregiver log, the red-flag triage banner, or the Shift Handoff Card.
 //
 // The pure model builder is fully testable in Node. The DOM renderer builds
-// every element with document.createElementNS and textContent: zero unsafe
+// every element with document.createElement and textContent: zero unsafe
 // markup injection. The print HTML builder escapes every dynamic value.
 //
 // EDUCATIONAL ONLY. OncoWarmth is not a medical device and never replaces
@@ -28,6 +28,11 @@ export const QUICK_REF_LANG_KEY = 'oncowarmth-quick-ref-lang';
 export const QUICK_REF_LANGS = ['en', 'es'];
 export const QUICK_REF_DEFAULT_LANG = 'en';
 
+// Bilingual demo stamp for the Spanish card: the shared English stamp plus a
+// clear Spanish translation alongside it.
+export const DEMO_DATA_STAMP_ES =
+  DEMO_DATA_STAMP + ' / DATOS DE DEMOSTRACIÓN, NO ES UN PACIENTE';
+
 // Normalize any input to a supported language code. Unknown or missing
 // values fall back to English.
 export function normalizeLang(lang) {
@@ -37,27 +42,32 @@ export function normalizeLang(lang) {
 // ---------- Bilingual content ----------
 
 // Each content group carries an English and a Spanish string. The Spanish
-// translations are plain-language caregiver facing and avoid idioms that
-// could be misread in a high-stress moment. No em dashes or en dashes appear
-// in any string.
+// translations are plain-language caregiver facing, use consistent Spanish
+// orthography with proper diacritics, and avoid idioms that could be misread
+// in a high-stress moment. No em dashes or en dashes appear in any string.
+//
+// Red-flag item copy is keyed by RED_FLAG_DEFS key (flagItems) rather than
+// stored as fixed tier lists. The model builder derives the 911 and oncology
+// tiers directly from EMERGENCY_911_FLAGS and RED_FLAG_DEFS, so the card can
+// never drift from the triage engine: a flag added to RED_FLAG_DEFS appears
+// on the card automatically.
 export const QUICK_REFERENCE_CONTENT = {
   en: {
     title: 'Caregiver Quick Reference',
     langLabel: 'English',
-    switchLabel: 'Ver en espanol',
+    switchLabel: 'Ver en español',
     emergencyHeading: 'Emergency: when to call',
     call911Heading: 'Call 911 first, then the oncology team',
-    call911Items: [
-      'Trouble breathing or shortness of breath',
-      'New confusion or unusual drowsiness',
-      'Chest pain or pressure',
-      'Bleeding that will not stop, or black or bloody stool'
-    ],
     callOncologyHeading: 'Call the oncology line now',
-    callOncologyItems: [
-      'Fever of 100.4 F (38.0 C) or higher',
-      'Shaking chills or rigors'
-    ],
+    flagItems: {
+      fever: 'Fever of 100.4 F (38.0 C) or higher',
+      shakingChills: 'Shaking chills or rigors',
+      shortnessOfBreath: 'Trouble breathing or shortness of breath',
+      confusion: 'New confusion or unusual drowsiness',
+      persistentVomiting: 'Persistent vomiting or unable to keep fluids down',
+      chestPain: 'Chest pain or pressure',
+      bleeding: 'Bleeding that will not stop, or black or bloody stool'
+    },
     feverReducerWarning: 'Do not take acetaminophen, ibuprofen, or aspirin before calling. Fever reducers can mask a fever.',
     coldSafetyHeading: 'Cold safety today',
     oxaliplatinAcuteHeading: 'Oxaliplatin acute window (cycle days 1 to 5)',
@@ -81,45 +91,52 @@ export const QUICK_REFERENCE_CONTENT = {
     footerNote: 'This card is a quick reference, not a diagnosis. When in doubt, call your oncology care team.'
   },
   es: {
-    title: 'Referencia Rapida para el Cuidador',
-    langLabel: 'Espanol',
+    title: 'Referencia Rápida para el Cuidador',
+    langLabel: 'Español',
     switchLabel: 'View in English',
-    emergencyHeading: 'Emergencia: cuando llamar',
-    call911Heading: 'Llame al 911 primero, luego al equipo de oncologia',
-    call911Items: [
-      'Dificultad para respirar o falta de aire',
-      'Confusion nueva o somnolencia inusual',
-      'Dolor o presion en el pecho',
-      'Sangrado que no se detiene, o heces negras o con sangre'
-    ],
-    callOncologyHeading: 'Llame a la linea de oncologia ahora',
-    callOncologyItems: [
-      'Fiebre de 100.4 F (38.0 C) o mas',
-      'Escalofrios intensos o temblores'
-    ],
-    feverReducerWarning: 'No tome acetaminofen, ibuprofeno ni aspirina antes de llamar. Los reductores de fiebre pueden ocultar la fiebre.',
-    coldSafetyHeading: 'Seguridad ante el frio hoy',
-    oxaliplatinAcuteHeading: 'Ventana aguda de oxaliplatino (dias 1 a 5 del ciclo)',
+    emergencyHeading: 'Emergencia: cuándo llamar',
+    call911Heading: 'Llame al 911 primero, luego al equipo de oncología',
+    callOncologyHeading: 'Llame a la línea de oncología ahora',
+    flagItems: {
+      fever: 'Fiebre de 100.4 F (38.0 C) o más',
+      shakingChills: 'Escalofríos intensos o temblores',
+      shortnessOfBreath: 'Dificultad para respirar o falta de aire',
+      confusion: 'Confusión nueva o somnolencia inusual',
+      persistentVomiting: 'Vómitos persistentes o incapacidad para retener líquidos',
+      chestPain: 'Dolor o presión en el pecho',
+      bleeding: 'Sangrado que no se detiene, o heces negras o con sangre'
+    },
+    feverReducerWarning: 'No tome acetaminofén, ibuprofeno ni aspirina antes de llamar. Los reductores de fiebre pueden ocultar la fiebre.',
+    coldSafetyHeading: 'Seguridad ante el frío hoy',
+    oxaliplatinAcuteHeading: 'Ventana aguda de oxaliplatino (días 1 a 5 del ciclo)',
     oxaliplatinAcuteItems: [
-      'Evite bebidas frias y con hielo, incluso si se siente bien',
+      'Evite bebidas frías y con hielo, incluso si se siente bien',
       'Deje que la comida refrigerada o congelada se caliente a temperatura ambiente antes de comer',
-      'Proteja el contacto con metal desnudo con guantes o un pano'
+      'Proteja el contacto con metal desnudo con guantes o un paño'
     ],
-    generalColdHeading: 'Seguridad cotidiana ante el frio',
+    generalColdHeading: 'Seguridad cotidiana ante el frío',
     generalColdItems: [
       'Mantenga bebidas calientes o a temperatura ambiente al alcance',
-      'Caliente el habitaculo del carro en mananas frias',
+      'Caliente el habitáculo del carro en mañanas frías',
       'Use agua tibia para lavarse las manos',
       'Tenga una manta caliente y capas extra cerca en la noche'
     ],
-    nonOxaliplatinNote: 'La guía de sensibilidad al frio en esta tarjeta es para oxaliplatino. Si el régimen no es oxaliplatino, siga las instrucciones especificas de su equipo de atención.',
+    nonOxaliplatinNote: 'La guía de sensibilidad al frío en esta tarjeta es para oxaliplatino. Si el régimen no es oxaliplatino, siga las instrucciones específicas de su equipo de atención.',
     boundaryHeading: 'Solo para uso educativo',
-    boundaryText: 'Solo uso educativo. No es un dispositivo medico ni una herramienta de diagnostico. Nunca reemplaza a su equipo de oncologia.',
+    boundaryText: 'Solo uso educativo. No es un dispositivo médico ni una herramienta de diagnóstico. Nunca reemplaza a su equipo de oncología.',
     feverThresholdLabel: 'Umbral de fiebre',
-    demoStamp: DEMO_DATA_STAMP,
-    footerNote: 'Esta tarjeta es una referencia rapida, no un diagnostico. Si tiene dudas, llame a su equipo de oncologia.'
+    demoStamp: DEMO_DATA_STAMP_ES,
+    footerNote: 'Esta tarjeta es una referencia rápida, no un diagnóstico. Si tiene dudas, llame a su equipo de oncología.'
   }
 };
+
+// Label for the language toggle button. The button always displays the label
+// of the language it switches TO: while the card shows English the button
+// reads "Ver en español", and while the card shows Spanish it reads
+// "View in English".
+export function quickRefToggleLabel(lang) {
+  return QUICK_REFERENCE_CONTENT[normalizeLang(lang)].switchLabel;
+}
 
 // ---------- Pure model builder ----------
 
@@ -142,12 +159,24 @@ export function buildQuickReferenceModel(config = {}) {
   const oxaliplatinAcute =
     isOxaliplatin && cycleDay >= 1 && cycleDay <= OXALIPLATIN_ACUTE_MAX_DAY;
 
-  // The 911-tier items mirror EMERGENCY_911_FLAGS from the neutropenia
-  // engine so the quick-reference can never drift from the triage logic.
-  const emergency911Labels = EMERGENCY_911_FLAGS.map((key) => {
+  // Tier derivation straight from the neutropenia triage engine. The 911
+  // tier lists exactly EMERGENCY_911_FLAGS, in engine order, and the
+  // oncology tier lists every remaining RED_FLAG_DEFS key, so all seven red
+  // flags stay covered and the card can never drift from the triage logic.
+  const flagText = (key) => {
+    const copy = content.flagItems[key];
+    if (typeof copy === 'string' && copy.length > 0) {
+      return copy;
+    }
+    // Defensive fallback so a missing translation can never render as
+    // undefined: fall back to the engine's own label for that flag.
     const def = RED_FLAG_DEFS.find((d) => d.key === key);
     return def ? def.label : key;
-  });
+  };
+  const call911Keys = EMERGENCY_911_FLAGS.slice();
+  const callOncologyKeys = RED_FLAG_DEFS.map((d) => d.key).filter(
+    (key) => !EMERGENCY_911_FLAGS.includes(key)
+  );
 
   return {
     lang,
@@ -159,11 +188,14 @@ export function buildQuickReferenceModel(config = {}) {
     showOxaliplatinAcute: oxaliplatinAcute,
     showNonOxaliplatinNote: !isOxaliplatin,
     demoData,
-    demoDataStamp: demoData ? DEMO_DATA_STAMP : null,
+    demoDataStamp: demoData ? content.demoStamp : null,
     feverThreshold: FEVER_THRESHOLD_F + ' F (' + FEVER_THRESHOLD_C + ' C)',
     guidance911: GUIDANCE_911,
     guidanceFever: GUIDANCE_FEVER,
-    emergency911Labels
+    call911Keys,
+    callOncologyKeys,
+    call911Items: call911Keys.map(flagText),
+    callOncologyItems: callOncologyKeys.map(flagText)
   };
 }
 
@@ -190,7 +222,7 @@ function buildList(doc, items, className) {
 }
 
 // Render the quick-reference card as a live DOM element built entirely with
-// createElementNS and textContent. Returns the root <div> element.
+// createElement and textContent. Returns the root <div> element.
 // model: output of buildQuickReferenceModel
 // doc: the document to build against (defaults to global document)
 export function renderQuickReferenceDom(model, doc) {
@@ -215,20 +247,21 @@ export function renderQuickReferenceDom(model, doc) {
     root.appendChild(stamp);
   }
 
-  // Emergency section
+  // Emergency section. Both tier lists come from the model, which derives
+  // them from EMERGENCY_911_FLAGS and RED_FLAG_DEFS.
   const emergencySection = el(documentRef, 'section', 'quick-ref-section quick-ref-emergency');
   emergencySection.appendChild(el(documentRef, 'h4', 'quick-ref-heading', c.emergencyHeading));
 
   // 911 tier
   const tier911 = el(documentRef, 'div', 'quick-ref-tier quick-ref-tier-911');
   tier911.appendChild(el(documentRef, 'p', 'quick-ref-tier-heading', c.call911Heading));
-  tier911.appendChild(buildList(documentRef, c.call911Items, 'quick-ref-list'));
+  tier911.appendChild(buildList(documentRef, model.call911Items, 'quick-ref-list'));
   emergencySection.appendChild(tier911);
 
   // Oncology line tier
   const tierOnc = el(documentRef, 'div', 'quick-ref-tier quick-ref-tier-oncology');
   tierOnc.appendChild(el(documentRef, 'p', 'quick-ref-tier-heading', c.callOncologyHeading));
-  tierOnc.appendChild(buildList(documentRef, c.callOncologyItems, 'quick-ref-list'));
+  tierOnc.appendChild(buildList(documentRef, model.callOncologyItems, 'quick-ref-list'));
   tierOnc.appendChild(el(documentRef, 'p', 'quick-ref-fever-warning', c.feverReducerWarning));
   emergencySection.appendChild(tierOnc);
 
@@ -287,13 +320,13 @@ export function buildQuickReferencePrintHtml(model) {
     parts.push('<p class="quick-ref-print-stamp"><strong>' + escapeHtml(model.demoDataStamp) + '</strong></p>');
   }
 
-  // Emergency: compact two-tier layout
+  // Emergency: compact two-tier layout, derived from the engine constants.
   parts.push('<div class="quick-ref-print-emergency">');
   parts.push('<p class="quick-ref-print-heading"><strong>' + escapeHtml(c.emergencyHeading) + '</strong></p>');
   parts.push('<p class="quick-ref-print-tier"><strong>' + escapeHtml(c.call911Heading) + ':</strong> ' +
-    escapeHtml(c.call911Items.join('; ')) + '</p>');
+    escapeHtml(model.call911Items.join('; ')) + '</p>');
   parts.push('<p class="quick-ref-print-tier"><strong>' + escapeHtml(c.callOncologyHeading) + ':</strong> ' +
-    escapeHtml(c.callOncologyItems.join('; ')) + '</p>');
+    escapeHtml(model.callOncologyItems.join('; ')) + '</p>');
   parts.push('<p class="quick-ref-print-warning">' + escapeHtml(c.feverReducerWarning) + '</p>');
   parts.push('</div>');
 
@@ -330,7 +363,7 @@ export function buildQuickReferencePrintLine(model) {
     segments.push('acute window');
   }
   if (model.demoData && model.demoDataStamp) {
-    segments.push(DEMO_DATA_STAMP);
+    segments.push(model.demoDataStamp);
   }
   return segments.join('; ') + '.';
 }

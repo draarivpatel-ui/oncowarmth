@@ -2058,12 +2058,12 @@ input[type='range'] {
 
 @media print {
   @page {
-    margin: 11mm 13mm;
+    margin: 8mm 10mm;
   }
 
   html,
   html.large-text {
-    font-size: 9.5pt;
+    font-size: 7.5pt;
   }
 
   /* Without the light scheme, dark mode would print black page margins. */
@@ -2084,7 +2084,7 @@ input[type='range'] {
   }
 
   #print-area {
-    line-height: 1.35;
+    line-height: 1.15;
   }
 
   #print-area h1,
@@ -2094,35 +2094,35 @@ input[type='range'] {
   }
 
   #print-area h1 {
-    margin: 0 0 0.6rem;
-    font-size: 1.7rem;
+    margin: 0 0 0.3rem;
+    font-size: 1.2rem;
   }
 
   #print-area h2 {
-    margin: 0.8rem 0 0.3rem;
-    padding-bottom: 0.2rem;
+    margin: 0.35rem 0 0.15rem;
+    padding-bottom: 0.1rem;
     border-bottom: 1px solid #94828b;
-    font-size: 1.15rem;
+    font-size: 0.95rem;
   }
 
   #print-area p,
   #print-area ul {
-    margin: 0.3rem 0;
+    margin: 0.12rem 0;
   }
 
   #print-area ul {
-    padding-left: 1.2rem;
+    padding-left: 1rem;
   }
 
   #print-area table {
     width: 100%;
-    margin: 0.4rem 0;
+    margin: 0.2rem 0;
     border-collapse: collapse;
   }
 
   #print-area th,
   #print-area td {
-    padding: 0.18rem 0.5rem;
+    padding: 0.08rem 0.3rem;
     border: 1px solid #b9aab1;
     text-align: left;
   }
@@ -2135,12 +2135,12 @@ input[type='range'] {
   }
 
   #print-area .boundary {
-    padding: 0.5rem 0.75rem;
+    padding: 0.25rem 0.45rem;
     border: 1px solid #511c39;
   }
 
   #print-area .urgent {
-    padding: 0.5rem 0.75rem;
+    padding: 0.25rem 0.45rem;
     border: 3px solid #8f1534;
     color: #7d1234;
     font-weight: 700;
@@ -2155,14 +2155,14 @@ input[type='range'] {
   }
 
   #print-area .handoff-title {
-    margin: 0 0 0.3rem;
-    font-size: 1.5rem;
+    margin: 0 0 0.15rem;
+    font-size: 1.15rem;
     color: #511c39;
   }
 
   #print-area .handoff-generated {
-    margin: 0 0 0.5rem;
-    font-size: 9pt;
+    margin: 0 0 0.2rem;
+    font-size: 7.5pt;
     color: #64525d;
   }
 
@@ -2172,8 +2172,8 @@ input[type='range'] {
   }
 
   #print-area .handoff-safety {
-    margin: 0.5rem 0;
-    padding: 0.5rem 0.75rem;
+    margin: 0.2rem 0;
+    padding: 0.25rem 0.45rem;
     border: 2px solid #94828b;
     border-radius: 0;
     background: #ffffff;
@@ -2213,47 +2213,47 @@ input[type='range'] {
   }
 
   #print-area .handoff-safety-banner {
-    font-size: 12pt;
+    font-size: 10pt;
   }
 
   #print-area .handoff-safety-reasons,
   #print-area .handoff-safety-guidance,
   #print-area .handoff-safety-logged {
-    font-size: 9.5pt;
+    font-size: 8pt;
   }
 
   #print-area .handoff-section {
-    margin-top: 0.6rem;
-    padding-top: 0.4rem;
+    margin-top: 0.2rem;
+    padding-top: 0.12rem;
     border-top: 1px solid #b9aab1;
     break-inside: avoid;
   }
 
   #print-area .handoff-section h3 {
-    margin: 0 0 0.25rem;
-    padding-bottom: 0.15rem;
+    margin: 0 0 0.1rem;
+    padding-bottom: 0.08rem;
     border-bottom: 1px solid #94828b;
-    font-size: 11pt;
+    font-size: 9pt;
     color: #511c39;
     break-after: avoid;
   }
 
   #print-area .handoff-facts {
-    gap: 0.2rem 1rem;
+    gap: 0.1rem 0.7rem;
   }
 
   #print-area .handoff-facts dt {
-    font-size: 9pt;
+    font-size: 7.5pt;
     color: #64525d;
   }
 
   #print-area .handoff-facts dd {
-    font-size: 9.5pt;
+    font-size: 8pt;
   }
 
   #print-area .handoff-cold-callout {
-    margin-top: 0.4rem;
-    padding: 0.4rem 0.6rem;
+    margin-top: 0.2rem;
+    padding: 0.2rem 0.4rem;
     border: 2px solid #c4582b;
     border-radius: 0;
     background: #ffffff;
@@ -2261,20 +2261,20 @@ input[type='range'] {
 
   #print-area .handoff-cold-callout p {
     color: #86320f;
-    font-size: 9.5pt;
+    font-size: 8pt;
   }
 
   #print-area .handoff-cold-callout ul {
-    font-size: 9.5pt;
+    font-size: 8pt;
   }
 
   #print-area .handoff-log-table {
-    font-size: 9pt;
+    font-size: 7.5pt;
   }
 
   #print-area .handoff-log-table th,
   #print-area .handoff-log-table td {
-    padding: 0.15rem 0.4rem;
+    padding: 0.08rem 0.25rem;
     border: 1px solid #b9aab1;
   }
 
@@ -2283,21 +2283,33 @@ input[type='range'] {
     color: #7d1234;
   }
 
+  #print-area .handoff-questions {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    column-gap: 0.7rem;
+  }
+
   #print-area .handoff-questions li {
-    padding: 0.15rem 0;
-    font-size: 9.5pt;
+    padding: 0.06rem 0;
+    font-size: 8pt;
   }
 
   #print-area .handoff-checkbox {
     border-color: #94828b;
   }
 
+  #print-area .handoff-writein {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    column-gap: 0.7rem;
+  }
+
   #print-area .handoff-writein > div {
-    padding: 0.2rem 0;
+    padding: 0.1rem 0;
   }
 
   #print-area .handoff-writein dt {
-    font-size: 9.5pt;
+    font-size: 8pt;
   }
 
   #print-area .handoff-writein-line {
@@ -2305,96 +2317,102 @@ input[type='range'] {
   }
 
   #print-area .handoff-footer {
-    margin-top: 0.6rem;
-    padding-top: 0.4rem;
+    margin-top: 0.2rem;
+    padding-top: 0.12rem;
     border-top: 2px solid #94828b;
   }
 
   #print-area .handoff-boundary,
   #print-area .handoff-threshold {
-    font-size: 8.5pt;
+    font-size: 7pt;
     color: #64525d;
   }
 
   /* Readiness checklist print styles */
 
   #print-area .handoff-readiness-badge {
-    margin: 0.2rem 0;
-    font-size: 10pt;
+    margin: 0.1rem 0;
+    font-size: 8.5pt;
   }
 
   #print-area .handoff-readiness-zone {
-    margin: 0.3rem 0;
+    margin: 0.12rem 0;
     break-inside: avoid;
   }
 
   #print-area .handoff-readiness-zone-label {
-    margin: 0.2rem 0 0.1rem;
-    font-size: 9.5pt;
+    margin: 0.08rem 0 0.04rem;
+    font-size: 8pt;
   }
 
   #print-area .handoff-readiness-items {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    column-gap: 0.7rem;
     margin: 0;
-    padding-left: 1.2rem;
-    font-size: 9pt;
-    line-height: 1.4;
+    padding-left: 1rem;
+    font-size: 7.5pt;
+    line-height: 1.15;
   }
 
   #print-area .handoff-readiness-items li {
-    padding: 0.1rem 0;
+    padding: 0.04rem 0;
   }
 
   #print-area .handoff-readiness-swaps {
-    margin: 0.2rem 0;
-    font-size: 9.5pt;
+    margin: 0.1rem 0;
+    font-size: 8pt;
   }
 
   #print-area .handoff-readiness-swaps-list {
     margin: 0;
-    padding-left: 1.2rem;
-    font-size: 9pt;
+    padding-left: 1rem;
+    font-size: 7.5pt;
   }
 
   #print-area .handoff-readiness-notice {
-    margin: 0.3rem 0 0;
-    font-size: 8.5pt;
+    margin: 0.12rem 0 0;
+    font-size: 7pt;
     color: #64525d;
   }
 
   /* Cycle timeline print styles */
 
   #print-area .handoff-timeline-active {
-    margin: 0.2rem 0;
-    font-size: 9.5pt;
+    margin: 0.1rem 0;
+    font-size: 8pt;
   }
 
   #print-area .handoff-timeline-disclosure {
-    margin: 0.3rem 0;
-    padding: 0.3rem 0.5rem;
+    margin: 0.12rem 0;
+    padding: 0.15rem 0.3rem;
     border: 1px solid #c08a1e;
-    font-size: 9pt;
+    font-size: 7.5pt;
     color: #69460b;
   }
 
   #print-area .handoff-timeline-questions-label {
-    margin: 0.3rem 0 0.1rem;
-    font-size: 9.5pt;
+    margin: 0.12rem 0 0.04rem;
+    font-size: 8pt;
   }
 
   #print-area .handoff-timeline-questions {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    column-gap: 0.7rem;
     margin: 0;
-    padding-left: 1.2rem;
-    font-size: 9pt;
-    line-height: 1.4;
+    padding-left: 1rem;
+    font-size: 7.5pt;
+    line-height: 1.15;
   }
 
   #print-area .handoff-timeline-questions li {
-    padding: 0.1rem 0;
+    padding: 0.04rem 0;
   }
 
   #print-area .handoff-timeline-disclaimer {
-    margin: 0.3rem 0 0;
-    font-size: 8.5pt;
+    margin: 0.12rem 0 0;
+    font-size: 7pt;
     color: #64525d;
     font-style: italic;
   }
@@ -2402,11 +2420,26 @@ input[type='range'] {
   /* 72-hour trend print line: compact single line, never breaks the page */
 
   #print-area .handoff-trend-print-line {
-    margin: 0.3rem 0 0;
-    padding: 0.2rem 0.5rem;
+    margin: 0.15rem 0 0;
+    padding: 0.1rem 0.35rem;
     border-top: 1px solid #b9aab1;
-    font-size: 8.5pt;
-    line-height: 1.3;
+    font-size: 7pt;
+    line-height: 1.15;
+    color: #64525d;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    break-inside: avoid;
+  }
+
+  /* Bilingual quick-reference print line: compact single line on the call sheet */
+
+  #print-area .handoff-quickref-print-line {
+    margin: 0.1rem 0 0;
+    padding: 0.1rem 0.35rem;
+    border-top: 1px solid #b9aab1;
+    font-size: 7pt;
+    line-height: 1.15;
     color: #64525d;
     white-space: nowrap;
     overflow: hidden;

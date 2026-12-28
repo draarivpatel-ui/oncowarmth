@@ -1,10 +1,12 @@
 // Tests for the Bilingual EN/ES Caregiver Emergency & Cold-Safety
 // Quick-Reference engine. Covers language normalization, model building
-// across regimens and cycle days, bilingual content completeness, consistency
-// with the neutropenia triage engine, print HTML escaping safety, print line
-// generation, DOM renderer safety, and the safety invariants (educational
-// boundary in both languages, demo stamp, no em/en dashes, non-diagnostic
-// framing).
+// across regimens and cycle days, bilingual content completeness, tier
+// derivation directly from the neutropenia triage engine constants
+// (EMERGENCY_911_FLAGS and RED_FLAG_DEFS), the language toggle label
+// contract, Spanish orthography consistency, print HTML escaping safety,
+// print line generation, DOM renderer safety, and the safety invariants
+// (educational boundary in both languages, bilingual demo stamp, no em/en
+// dashes, non-diagnostic framing).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +16,9 @@ import {
   QUICK_REF_LANGS,
   QUICK_REF_DEFAULT_LANG,
   QUICK_REFERENCE_CONTENT,
+  DEMO_DATA_STAMP_ES,
   normalizeLang,
+  quickRefToggleLabel,
   buildQuickReferenceModel,
   buildQuickReferencePrintHtml,
   buildQuickReferencePrintLine,
@@ -30,6 +34,23 @@ import {
 } from '../src/engine/neutropenia.js';
 import { OXALIPLATIN_ACUTE_MAX_DAY } from '../src/engine/thermal-risk.js';
 import { DEMO_DATA_STAMP, BOUNDARY_SHORT } from '../src/engine/export.js';
+
+// Recursively collect every string inside a content value (strings, arrays,
+// and nested maps such as flagItems).
+function collectStrings(value, out = []) {
+  if (typeof value === 'string') {
+    out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) {
+      collectStrings(item, out);
+    }
+  } else if (value && typeof value === 'object') {
+    for (const key of Object.keys(value)) {
+      collectStrings(value[key], out);
+    }
+  }
+  return out;
+}
 
 // ---------- Language normalization ----------
 
@@ -64,6 +85,29 @@ test('QUICK_REF_LANG_KEY is a stable storage key string', () => {
   assert.ok(QUICK_REF_LANG_KEY.startsWith('oncowarmth-'));
 });
 
+// ---------- Language toggle label contract ----------
+
+test('toggle label shows the OTHER language in both states', () => {
+  // While the card shows English, the button invites a switch to Spanish.
+  assert.equal(quickRefToggleLabel('en'), 'Ver en español');
+  assert.equal(quickRefToggleLabel('en'), QUICK_REFERENCE_CONTENT.en.switchLabel);
+  // While the card shows Spanish, the button invites a switch to English.
+  assert.equal(quickRefToggleLabel('es'), 'View in English');
+  assert.equal(quickRefToggleLabel('es'), QUICK_REFERENCE_CONTENT.es.switchLabel);
+  // The two states never show the same label.
+  assert.notEqual(quickRefToggleLabel('en'), quickRefToggleLabel('es'));
+});
+
+test('toggle label normalizes unknown languages to the English-state label', () => {
+  assert.equal(quickRefToggleLabel('fr'), quickRefToggleLabel('en'));
+  assert.equal(quickRefToggleLabel(undefined), 'Ver en español');
+});
+
+test('EN-state toggle label is Spanish text and ES-state label is English text', () => {
+  assert.ok(QUICK_REFERENCE_CONTENT.en.switchLabel.includes('español'));
+  assert.ok(QUICK_REFERENCE_CONTENT.es.switchLabel.includes('English'));
+});
+
 // ---------- Bilingual content completeness ----------
 
 const REQUIRED_CONTENT_KEYS = [
@@ -72,9 +116,8 @@ const REQUIRED_CONTENT_KEYS = [
   'switchLabel',
   'emergencyHeading',
   'call911Heading',
-  'call911Items',
   'callOncologyHeading',
-  'callOncologyItems',
+  'flagItems',
   'feverReducerWarning',
   'coldSafetyHeading',
   'oxaliplatinAcuteHeading',
@@ -102,33 +145,36 @@ test('both languages define every required content key', () => {
   }
 });
 
-test('call911Items is a non-empty array in both languages', () => {
+test('flagItems covers every RED_FLAG_DEFS key in both languages', () => {
   for (const lang of QUICK_REF_LANGS) {
-    const items = QUICK_REFERENCE_CONTENT[lang].call911Items;
-    assert.ok(Array.isArray(items), lang + ' call911Items should be an array');
-    assert.ok(items.length >= 4, lang + ' should list at least 4 call-911 items');
+    const flagItems = QUICK_REFERENCE_CONTENT[lang].flagItems;
+    assert.ok(flagItems && typeof flagItems === 'object', lang + ' flagItems should be a map');
+    for (const def of RED_FLAG_DEFS) {
+      const copy = flagItems[def.key];
+      assert.equal(
+        typeof copy,
+        'string',
+        lang + ' flagItems missing string for red flag: ' + def.key
+      );
+      assert.ok(copy.length > 0, lang + ' flagItems empty for red flag: ' + def.key);
+    }
   }
 });
 
-test('callOncologyItems is a non-empty array in both languages', () => {
+test('flagItems has no keys outside RED_FLAG_DEFS in either language', () => {
+  const defKeys = RED_FLAG_DEFS.map((d) => d.key).sort();
   for (const lang of QUICK_REF_LANGS) {
-    const items = QUICK_REFERENCE_CONTENT[lang].callOncologyItems;
-    assert.ok(Array.isArray(items), lang + ' callOncologyItems should be an array');
-    assert.ok(items.length >= 2, lang + ' should list at least 2 oncology-line items');
+    const itemKeys = Object.keys(QUICK_REFERENCE_CONTENT[lang].flagItems).sort();
+    assert.deepEqual(itemKeys, defKeys, lang + ' flagItems keys drifted from RED_FLAG_DEFS');
   }
 });
 
 test('no content string in either language contains an em dash or en dash', () => {
   for (const lang of QUICK_REF_LANGS) {
-    const content = QUICK_REFERENCE_CONTENT[lang];
-    for (const key of Object.keys(content)) {
-      const value = content[key];
-      const strings = Array.isArray(value) ? value : [value];
-      for (const s of strings) {
-        if (typeof s !== 'string') continue;
-        assert.ok(!s.includes('\u2014'), lang + '.' + key + ' contains an em dash');
-        assert.ok(!s.includes('\u2013'), lang + '.' + key + ' contains an en dash');
-      }
+    const strings = collectStrings(QUICK_REFERENCE_CONTENT[lang]);
+    for (const s of strings) {
+      assert.ok(!s.includes('\u2014'), lang + ' content contains an em dash: ' + s);
+      assert.ok(!s.includes('\u2013'), lang + ' content contains an en dash: ' + s);
     }
   }
 });
@@ -157,10 +203,61 @@ test('both languages include a fever-reducer masking warning', () => {
   }
 });
 
-test('demo stamp is the shared DEMO_DATA_STAMP in both languages', () => {
-  for (const lang of QUICK_REF_LANGS) {
-    assert.equal(QUICK_REFERENCE_CONTENT[lang].demoStamp, DEMO_DATA_STAMP);
+test('demo stamp is bilingual: English stamp shared, Spanish adds a translation', () => {
+  assert.equal(QUICK_REFERENCE_CONTENT.en.demoStamp, DEMO_DATA_STAMP);
+  assert.equal(QUICK_REFERENCE_CONTENT.es.demoStamp, DEMO_DATA_STAMP_ES);
+  assert.ok(QUICK_REFERENCE_CONTENT.es.demoStamp.startsWith(DEMO_DATA_STAMP));
+  assert.ok(QUICK_REFERENCE_CONTENT.es.demoStamp.includes('DATOS DE DEMOSTRACIÓN'));
+  assert.ok(QUICK_REFERENCE_CONTENT.es.demoStamp.includes('NO ES UN PACIENTE'));
+});
+
+// ---------- Spanish orthography consistency ----------
+
+test('Spanish content uses consistent diacritics with no unaccented variants', () => {
+  // Common Spanish words that require diacritics. Any unaccented appearance
+  // as a whole word in the Spanish content is an orthography defect.
+  const unaccented = [
+    'espanol', 'Espanol', 'Rapida', 'rapida', 'oncologia', 'frio', 'frios',
+    'frias', 'medico', 'diagnostico', 'guia', 'regimen', 'atencion',
+    'especificas', 'presion', 'Confusion', 'confusion', 'linea', 'dias',
+    'mananas', 'habitaculo', 'pano', 'cuando', 'acetaminofen', 'Escalofrios',
+    'escalofrios', 'Vomitos', 'vomitos', 'liquidos', 'demostracion',
+    'Demostracion', 'mas'
+  ];
+  const strings = collectStrings(QUICK_REFERENCE_CONTENT.es);
+  for (const s of strings) {
+    for (const word of unaccented) {
+      const re = new RegExp('\\b' + word + '\\b');
+      assert.ok(!re.test(s), 'es content uses unaccented "' + word + '": ' + s);
+    }
   }
+});
+
+test('Spanish content carries the expected accented forms', () => {
+  const es = QUICK_REFERENCE_CONTENT.es;
+  assert.ok(es.title.includes('Rápida'));
+  assert.equal(es.langLabel, 'Español');
+  assert.ok(es.emergencyHeading.includes('cuándo'));
+  assert.ok(es.call911Heading.includes('oncología'));
+  assert.ok(es.callOncologyHeading.includes('línea'));
+  assert.ok(es.flagItems.fever.includes('más'));
+  assert.ok(es.flagItems.shakingChills.includes('Escalofríos'));
+  assert.ok(es.flagItems.confusion.includes('Confusión'));
+  assert.ok(es.flagItems.persistentVomiting.includes('Vómitos'));
+  assert.ok(es.flagItems.persistentVomiting.includes('líquidos'));
+  assert.ok(es.flagItems.chestPain.includes('presión'));
+  assert.ok(es.feverReducerWarning.includes('acetaminofén'));
+  assert.ok(es.coldSafetyHeading.includes('frío'));
+  assert.ok(es.oxaliplatinAcuteHeading.includes('días'));
+  assert.ok(es.nonOxaliplatinNote.includes('guía'));
+  assert.ok(es.nonOxaliplatinNote.includes('régimen'));
+  assert.ok(es.nonOxaliplatinNote.includes('específicas'));
+  assert.ok(es.nonOxaliplatinNote.includes('atención'));
+  assert.ok(es.boundaryText.includes('médico'));
+  assert.ok(es.boundaryText.includes('diagnóstico'));
+  assert.ok(es.footerNote.includes('rápida'));
+  assert.ok(es.demoStamp.includes('DEMOSTRACIÓN'));
+  assert.ok(QUICK_REFERENCE_CONTENT.en.switchLabel.includes('español'));
 });
 
 // ---------- Model building ----------
@@ -219,10 +316,14 @@ test('non-oxaliplatin regimens show the non-oxaliplatin disclosure', () => {
   }
 });
 
-test('demo data flag propagates the demo stamp', () => {
-  const model = buildQuickReferenceModel({ lang: 'en', demoData: true });
-  assert.equal(model.demoData, true);
-  assert.equal(model.demoDataStamp, DEMO_DATA_STAMP);
+test('demo data flag propagates the language-appropriate demo stamp', () => {
+  const enModel = buildQuickReferenceModel({ lang: 'en', demoData: true });
+  assert.equal(enModel.demoData, true);
+  assert.equal(enModel.demoDataStamp, DEMO_DATA_STAMP);
+  const esModel = buildQuickReferenceModel({ lang: 'es', demoData: true });
+  assert.equal(esModel.demoDataStamp, DEMO_DATA_STAMP_ES);
+  assert.ok(esModel.demoDataStamp.includes(DEMO_DATA_STAMP));
+  assert.ok(esModel.demoDataStamp.includes('DATOS DE DEMOSTRACIÓN'));
 });
 
 test('non-demo mode carries a null demo stamp', () => {
@@ -242,14 +343,67 @@ test('model carries the tiered guidance strings from the neutropenia engine', ()
   assert.equal(model.guidanceFever, GUIDANCE_FEVER);
 });
 
-test('emergency 911 labels mirror the neutropenia EMERGENCY_911_FLAGS', () => {
-  const model = buildQuickReferenceModel({ lang: 'en' });
-  assert.equal(model.emergency911Labels.length, EMERGENCY_911_FLAGS.length);
-  for (let i = 0; i < EMERGENCY_911_FLAGS.length; i++) {
-    const key = EMERGENCY_911_FLAGS[i];
-    const def = RED_FLAG_DEFS.find((d) => d.key === key);
-    assert.equal(model.emergency911Labels[i], def.label);
+// ---------- Tier derivation from the triage engine (drift protection) ----------
+
+test('model derives the 911 tier directly from EMERGENCY_911_FLAGS', () => {
+  for (const lang of QUICK_REF_LANGS) {
+    const model = buildQuickReferenceModel({ lang });
+    assert.deepEqual(model.call911Keys, EMERGENCY_911_FLAGS);
+    assert.equal(model.call911Items.length, EMERGENCY_911_FLAGS.length);
+    for (let i = 0; i < EMERGENCY_911_FLAGS.length; i++) {
+      assert.equal(
+        model.call911Items[i],
+        QUICK_REFERENCE_CONTENT[lang].flagItems[EMERGENCY_911_FLAGS[i]],
+        lang + ' 911 tier item ' + i + ' should mirror the engine flag order'
+      );
+    }
   }
+});
+
+test('model derives the oncology tier from the remaining RED_FLAG_DEFS keys', () => {
+  const expectedOncologyKeys = RED_FLAG_DEFS.map((d) => d.key).filter(
+    (key) => !EMERGENCY_911_FLAGS.includes(key)
+  );
+  for (const lang of QUICK_REF_LANGS) {
+    const model = buildQuickReferenceModel({ lang });
+    assert.deepEqual(model.callOncologyKeys, expectedOncologyKeys);
+    assert.equal(model.callOncologyItems.length, expectedOncologyKeys.length);
+    for (let i = 0; i < expectedOncologyKeys.length; i++) {
+      assert.equal(
+        model.callOncologyItems[i],
+        QUICK_REFERENCE_CONTENT[lang].flagItems[expectedOncologyKeys[i]]
+      );
+    }
+  }
+});
+
+test('all seven red flags are covered across the two tiers', () => {
+  const defKeys = RED_FLAG_DEFS.map((d) => d.key).sort();
+  assert.equal(defKeys.length, 7);
+  for (const lang of QUICK_REF_LANGS) {
+    const model = buildQuickReferenceModel({ lang });
+    const covered = [...model.call911Keys, ...model.callOncologyKeys].sort();
+    assert.deepEqual(covered, defKeys, lang + ' tiers must cover every RED_FLAG_DEFS key');
+    // No flag appears in both tiers.
+    for (const key of model.call911Keys) {
+      assert.ok(!model.callOncologyKeys.includes(key), lang + ' duplicate tier key: ' + key);
+    }
+  }
+});
+
+test('persistentVomiting is in the oncology call tier in both languages', () => {
+  const enModel = buildQuickReferenceModel({ lang: 'en' });
+  const esModel = buildQuickReferenceModel({ lang: 'es' });
+  assert.ok(enModel.callOncologyKeys.includes('persistentVomiting'));
+  assert.ok(esModel.callOncologyKeys.includes('persistentVomiting'));
+  assert.ok(!enModel.call911Keys.includes('persistentVomiting'));
+  assert.ok(!esModel.call911Keys.includes('persistentVomiting'));
+  const enItem = enModel.callOncologyItems[enModel.callOncologyKeys.indexOf('persistentVomiting')];
+  const esItem = esModel.callOncologyItems[esModel.callOncologyKeys.indexOf('persistentVomiting')];
+  assert.ok(enItem.includes('Persistent vomiting'));
+  assert.ok(enItem.includes('keep fluids down'));
+  assert.ok(esItem.includes('Vómitos persistentes'));
+  assert.ok(esItem.includes('líquidos'));
 });
 
 test('model is deterministic: same input produces deeply equal output', () => {
@@ -273,6 +427,27 @@ test('print HTML includes the demo stamp only in demo mode', () => {
   const noDemo = buildQuickReferenceModel({ lang: 'en', demoData: false });
   assert.ok(buildQuickReferencePrintHtml(demo).includes(DEMO_DATA_STAMP));
   assert.ok(!buildQuickReferencePrintHtml(noDemo).includes(DEMO_DATA_STAMP));
+});
+
+test('print HTML includes the bilingual demo stamp for Spanish demo mode', () => {
+  const esDemo = buildQuickReferenceModel({ lang: 'es', demoData: true });
+  const html = buildQuickReferencePrintHtml(esDemo);
+  assert.ok(html.includes(DEMO_DATA_STAMP));
+  assert.ok(html.includes('DATOS DE DEMOSTRACIÓN'));
+});
+
+test('print HTML emergency tiers cover all seven red flags in both languages', () => {
+  for (const lang of QUICK_REF_LANGS) {
+    const model = buildQuickReferenceModel({ lang, regimen: 'oxaliplatin', cycleDay: 3 });
+    const html = buildQuickReferencePrintHtml(model);
+    for (const def of RED_FLAG_DEFS) {
+      const copy = QUICK_REFERENCE_CONTENT[lang].flagItems[def.key];
+      assert.ok(
+        html.includes(copy),
+        lang + ' print HTML missing red flag copy: ' + def.key
+      );
+    }
+  }
 });
 
 test('print HTML includes the oxaliplatin acute items only in the acute window', () => {
@@ -346,6 +521,13 @@ test('print line includes the demo stamp in demo mode', () => {
   assert.ok(line.includes(DEMO_DATA_STAMP));
 });
 
+test('print line carries the bilingual demo stamp in Spanish demo mode', () => {
+  const model = buildQuickReferenceModel({ lang: 'es', demoData: true });
+  const line = buildQuickReferencePrintLine(model);
+  assert.ok(line.includes(DEMO_DATA_STAMP));
+  assert.ok(line.includes('DATOS DE DEMOSTRACIÓN'));
+});
+
 test('print line ends with a period and has no em or en dashes', () => {
   for (const lang of QUICK_REF_LANGS) {
     const model = buildQuickReferenceModel({ lang, regimen: 'oxaliplatin', cycleDay: 3, demoData: true });
@@ -383,6 +565,15 @@ function makeMockDocument() {
   };
 }
 
+function findByClass(node, cls) {
+  if (node.className && node.className.includes(cls)) return node;
+  for (const child of node.children || []) {
+    const found = findByClass(child, cls);
+    if (found) return found;
+  }
+  return null;
+}
+
 test('renderQuickReferenceDom returns a root div with the quick-ref-card class', () => {
   const doc = makeMockDocument();
   const model = buildQuickReferenceModel({ lang: 'en' });
@@ -408,30 +599,46 @@ test('renderQuickReferenceDom includes the demo stamp element in demo mode', () 
   const doc = makeMockDocument();
   const model = buildQuickReferenceModel({ lang: 'en', demoData: true });
   const root = renderQuickReferenceDom(model, doc);
-  const findByClass = (node, cls) => {
-    if (node.className && node.className.includes(cls)) return node;
-    for (const child of node.children || []) {
-      const found = findByClass(child, cls);
-      if (found) return found;
-    }
-    return null;
-  };
   const stamp = findByClass(root, 'quick-ref-demo-stamp');
   assert.ok(stamp, 'demo stamp element should exist in demo mode');
+});
+
+test('renderQuickReferenceDom renders the derived 911 and oncology tier lists', () => {
+  for (const lang of QUICK_REF_LANGS) {
+    const doc = makeMockDocument();
+    const model = buildQuickReferenceModel({ lang, regimen: 'oxaliplatin', cycleDay: 3 });
+    const root = renderQuickReferenceDom(model, doc);
+    const tier911 = findByClass(root, 'quick-ref-tier-911');
+    const tierOnc = findByClass(root, 'quick-ref-tier-oncology');
+    assert.ok(tier911, lang + ' 911 tier should exist');
+    assert.ok(tierOnc, lang + ' oncology tier should exist');
+    const list911 = findByClass(tier911, 'quick-ref-list');
+    const listOnc = findByClass(tierOnc, 'quick-ref-list');
+    const items911 = list911.children.map((li) => li.textContent);
+    const itemsOnc = listOnc.children.map((li) => li.textContent);
+    assert.deepEqual(items911, model.call911Items, lang + ' rendered 911 list must match the derived model');
+    assert.deepEqual(itemsOnc, model.callOncologyItems, lang + ' rendered oncology list must match the derived model');
+  }
+});
+
+test('renderQuickReferenceDom Spanish demo stamp is bilingual', () => {
+  const doc = makeMockDocument();
+  const model = buildQuickReferenceModel({ lang: 'es', demoData: true });
+  const root = renderQuickReferenceDom(model, doc);
+  const stamp = findByClass(root, 'quick-ref-demo-stamp');
+  assert.ok(stamp, 'demo stamp element should exist in demo mode');
+  const strong = stamp.children[0];
+  assert.ok(strong.textContent.includes(DEMO_DATA_STAMP));
+  assert.ok(strong.textContent.includes('DATOS DE DEMOSTRACIÓN'));
 });
 
 // ---------- Safety invariants ----------
 
 test('quick-reference content never contains a numeric ML score', () => {
   for (const lang of QUICK_REF_LANGS) {
-    const content = QUICK_REFERENCE_CONTENT[lang];
-    for (const key of Object.keys(content)) {
-      const value = content[key];
-      const strings = Array.isArray(value) ? value : [value];
-      for (const s of strings) {
-        if (typeof s !== 'string') continue;
-        assert.ok(!/\b\d{1,3}%/.test(s), lang + '.' + key + ' contains a percentage score');
-      }
+    const strings = collectStrings(QUICK_REFERENCE_CONTENT[lang]);
+    for (const s of strings) {
+      assert.ok(!/\b\d{1,3}%/.test(s), lang + ' content contains a percentage score: ' + s);
     }
   }
 });
