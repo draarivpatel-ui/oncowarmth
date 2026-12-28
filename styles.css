@@ -1903,6 +1903,157 @@ input[type='range'] {
   }
 }
 
+/* Bilingual Caregiver Quick Reference card. */
+
+.quick-ref-toolbar {
+  margin: 0 0 0.75rem;
+}
+
+.quick-ref-card-container {
+  min-height: 2rem;
+}
+
+.quick-ref-card {
+  display: block;
+}
+
+.quick-ref-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0 0 0.5rem;
+}
+
+.quick-ref-title {
+  margin: 0;
+  font-size: 1.15rem;
+  color: var(--plum-strong);
+}
+
+.quick-ref-demo-stamp {
+  margin: 0 0 0.5rem;
+}
+
+.quick-ref-demo-stamp strong {
+  display: inline-block;
+  padding: 0.15rem 0.55rem;
+  border: 1px solid var(--alert);
+  border-radius: var(--radius-small);
+  color: var(--text-high);
+  background: var(--tint-high);
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+}
+
+.quick-ref-section {
+  margin: 0 0 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+}
+
+.quick-ref-heading {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  color: var(--plum-strong);
+}
+
+.quick-ref-tier {
+  margin: 0 0 0.5rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-small);
+}
+
+.quick-ref-tier:last-child {
+  margin-bottom: 0;
+}
+
+.quick-ref-tier-911 {
+  border-left: 4px solid var(--alert);
+  background: var(--tint-high);
+}
+
+.quick-ref-tier-oncology {
+  border-left: 4px solid var(--tone-elevated);
+  background: var(--tint-elevated);
+}
+
+.quick-ref-tier-acute {
+  border-left: 4px solid var(--series-cold);
+  background: var(--tint-moderate);
+}
+
+.quick-ref-tier-general {
+  border-left: 4px solid var(--tone-low);
+  background: var(--tint-low);
+}
+
+.quick-ref-tier-heading {
+  margin: 0 0 0.3rem;
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+
+.quick-ref-tier-911 .quick-ref-tier-heading {
+  color: var(--text-high);
+}
+
+.quick-ref-tier-oncology .quick-ref-tier-heading {
+  color: var(--text-elevated);
+}
+
+.quick-ref-list {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.quick-ref-list li {
+  margin: 0.2rem 0;
+  line-height: 1.4;
+}
+
+.quick-ref-fever-warning {
+  margin: 0.4rem 0 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-high);
+}
+
+.quick-ref-non-ox-note {
+  margin: 0.4rem 0;
+  padding: 0.4rem 0.6rem;
+  border: 1px dashed var(--rule-strong);
+  border-radius: var(--radius-small);
+  font-size: 0.88rem;
+  color: var(--ink-muted);
+}
+
+.quick-ref-footer {
+  margin: 0.75rem 0 0;
+  padding: 0.6rem 0.75rem;
+  border-top: 2px solid var(--rule-strong);
+}
+
+.quick-ref-threshold {
+  margin: 0 0 0.3rem;
+  font-weight: 700;
+  color: var(--text-high);
+}
+
+.quick-ref-boundary {
+  margin: 0 0 0.3rem;
+  font-size: 0.88rem;
+  color: var(--ink-muted);
+}
+
+.quick-ref-footer-note {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--ink-muted);
+}
+
 /* Clinic handoff sheet. Fixed ink on white, whatever the screen theme. */
 
 @media print {

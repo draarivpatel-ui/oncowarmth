@@ -84,6 +84,13 @@ import {
   buildVisitSummaryCsv,
   buildVisitSummaryJson
 } from './engine/visit-export.js';
+import {
+  buildQuickReferenceModel,
+  renderQuickReferenceDom,
+  normalizeLang,
+  QUICK_REF_LANG_KEY,
+  QUICK_REFERENCE_CONTENT
+} from './engine/quick-reference.js';
 import { buildLineChart, buildRiskGauge, buildCycleRibbon } from './charts.js';
 import {
   loadLog,
@@ -110,6 +117,7 @@ const state = {
   log: [],
   checklistMask: 0,
   timelineCycle: 1,
+  quickRefLang: 'en',
   demoStep: -1,
   freshPreset: false
 };
@@ -1241,6 +1249,7 @@ function renderAll() {
   renderRiskStatus();
   renderTempHint(inputs);
   renderHandoff();
+  renderQuickReference();
 }
 
 // The single polite live region. It is rewritten only when the concise
@@ -1519,6 +1528,46 @@ function renderHandoff() {
     return;
   }
   container.innerHTML = buildShiftHandoffHtml(currentHandoffState());
+}
+
+// ---------- Bilingual Caregiver Quick Reference ----------
+
+function currentQuickReferenceConfig() {
+  const inputs = state.inputs || readInputs();
+  return {
+    lang: state.quickRefLang,
+    regimen: inputs.thermal.regimen,
+    cycleDay: inputs.thermal.cycleDay,
+    demoData: isDemoData()
+  };
+}
+
+function renderQuickReference() {
+  const container = $('#quick-ref-card');
+  if (!container) {
+    return;
+  }
+  const model = buildQuickReferenceModel(currentQuickReferenceConfig());
+  // Clear previous content safely, then append the freshly rendered card.
+  while (container.firstChild) {
+    container.removeChild(container.firstChild);
+  }
+  container.appendChild(renderQuickReferenceDom(model, document));
+
+  // Update the language toggle button label and pressed state.
+  const toggle = $('#quick-ref-lang-toggle');
+  if (toggle) {
+    const nextLang = model.lang === 'en' ? 'es' : 'en';
+    const nextContent = QUICK_REFERENCE_CONTENT[nextLang];
+    toggle.textContent = nextContent.switchLabel;
+    toggle.setAttribute('aria-pressed', model.lang === 'es' ? 'true' : 'false');
+  }
+}
+
+function handleQuickRefLangToggle() {
+  state.quickRefLang = state.quickRefLang === 'en' ? 'es' : 'en';
+  savePreference(QUICK_REF_LANG_KEY, state.quickRefLang);
+  renderQuickReference();
 }
 
 function fillHandoffPrintArea() {
@@ -1974,6 +2023,10 @@ function bindEvents() {
   if (planCopyBtn) {
     planCopyBtn.addEventListener('click', handlePlanCopy);
   }
+  const quickRefToggleBtn = $('#quick-ref-lang-toggle');
+  if (quickRefToggleBtn) {
+    quickRefToggleBtn.addEventListener('click', handleQuickRefLangToggle);
+  }
   // Readiness checklist checkboxes are re-rendered on every state change, so
   // bind by delegation on the stable zones container.
   const readinessZones = $('#readiness-zones');
@@ -2022,6 +2075,8 @@ function init() {
   state.checklistMask = savedChecklist !== null ? Number(savedChecklist) || 0 : 0;
   const savedTimelineCycle = loadPreference(TIMELINE_CYCLE_KEY);
   state.timelineCycle = savedTimelineCycle !== null ? clampCycle(Number(savedTimelineCycle)) : 1;
+  const savedQuickRefLang = loadPreference(QUICK_REF_LANG_KEY);
+  state.quickRefLang = normalizeLang(savedQuickRefLang);
   applyPreset(DEFAULT_PRESET_ID);
   // A valid #plan= link overrides the default scenario and view preferences;
   // hostile or malformed links fall back to the default silently.

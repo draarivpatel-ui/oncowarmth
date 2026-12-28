@@ -80,6 +80,7 @@ const REQUIRED = [
   'src/engine/cycle-timeline.js',
   'src/engine/trend-sparkline.js',
   'src/engine/visit-export.js',
+  'src/engine/quick-reference.js',
   'scripts/check.mjs'
 ];
 
@@ -249,11 +250,11 @@ check('manifest.webmanifest parses with app name and start_url', manifestOk);
 let swOk = false;
 try {
   const sw = readRoot('sw.js');
-  swOk = sw.includes('oncowarmth-v13') && sw.includes('addEventListener');
+  swOk = sw.includes('oncowarmth-v14') && sw.includes('addEventListener');
 } catch (err) {
   swOk = false;
 }
-check('sw.js uses the oncowarmth-v13 cache prefix', swOk);
+check('sw.js uses the oncowarmth-v14 cache prefix', swOk);
 
 // ---------- 12. educational boundary statement presence ----------
 
