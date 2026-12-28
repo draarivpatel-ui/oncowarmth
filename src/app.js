@@ -18,6 +18,8 @@ import {
   resolveActiveTriage,
   evaluationTier,
   tierBanner,
+  tierGuidance,
+  tierRank,
   logRowBanner,
   cycleLengthValue,
   ANC_NOTICE,
@@ -112,6 +114,7 @@ import {
   loadPreference,
   savePreference,
   STORAGE_KEY,
+  STORAGE_GENERATION_KEY,
   THEME_KEY,
   LARGE_TEXT_KEY,
   URGENT_ACK_KEY,
@@ -193,26 +196,36 @@ function fieldValue(selector) {
   return el ? el.value : '';
 }
 
-// Raw presence of the planner number fields (P1 #7). The ML estimate requires
-// explicit valid inputs instead of silently inventing 40 F / 5 mph / day 1,
-// and the thermal panel discloses any assumption it makes for blank fields.
+// Raw presence and bounds of the planner number fields (P1 #6, v16). The ML
+// estimate requires explicit valid inputs within the same ranges as the form
+// controls, instead of silently inventing 40 F / 5 mph / day 1 or accepting
+// an out-of-range value like 27 F air or cycle day 0. The thermal panel
+// discloses any assumption it makes for blank fields.
+// Each entry: [key, selector, label, min, max, integerOnly]
 const PLANNER_NUMBER_FIELDS = [
-  ['tempF', '#input-temp', 'air temperature'],
-  ['windMph', '#input-wind', 'wind speed'],
-  ['cycleDay', '#input-cycle-day', 'cycle day'],
-  ['cycleCount', '#input-cycle-count', 'cycle number'],
-  ['exposureMinutes', '#input-exposure', 'exposure minutes']
+  ['tempF', '#input-temp', 'air temperature', -40, 120, false],
+  ['windMph', '#input-wind', 'wind speed', 0, 100, false],
+  ['cycleDay', '#input-cycle-day', 'cycle day', 1, 28, true],
+  ['cycleCount', '#input-cycle-count', 'cycle number', 1, 24, true],
+  ['exposureMinutes', '#input-exposure', 'exposure minutes', 0, 600, false]
 ];
 
 function readFieldStatus() {
   const status = {};
-  for (const [key, selector, label] of PLANNER_NUMBER_FIELDS) {
+  for (const [key, selector, label, min, max, integerOnly] of PLANNER_NUMBER_FIELDS) {
     const raw = fieldValue(selector).trim();
     const value = Number(raw);
+    const finite = raw !== '' && Number.isFinite(value);
+    const inBounds = finite && value >= min && value <= max;
+    const integerOk = !integerOnly || (finite && Number.isInteger(value));
+    const valid = finite && inBounds && integerOk;
     status[key] = {
       label,
-      present: raw !== '' && Number.isFinite(value),
-      value: raw !== '' && Number.isFinite(value) ? value : null
+      present: valid,
+      value: valid ? value : null,
+      // Distinguish "blank" from "present but out of range" so the UI can
+      // tell the caregiver the value was rejected, not ignored.
+      outOfRange: finite && !valid
     };
   }
   return status;
@@ -640,8 +653,19 @@ function renderNeutropenia(inputs) {
   const container = $('#exposure-result');
   if (container) {
     const comp = exposure.components;
-    // The guidance line is always the honest status: reassurance appears only
-    // when a valid temperature was entered and nothing is urgent.
+    // P0-1 (v16): the exposure paragraph consumes the SAME severity-first
+    // resolver result as every other surface. Raw planner guidance must never
+    // appear here while an unacknowledged higher-severity logged event (for
+    // example a 911 chest-pain entry) is active, because that would place a
+    // lower-tier call instruction beside the 911 banner.
+    const exposureResolved = resolveActiveTriage({
+      current: evaluationTier(redFlags) !== TIER_NONE ? redFlags : null,
+      logEntries: state.log,
+      acknowledgedAt: state.urgentAckAt
+    });
+    const exposureGuidance = exposureResolved.urgent
+      ? exposureResolved.guidance || tierGuidance(exposureResolved.tier)
+      : redFlags.guidance;
     container.innerHTML =
       '<p class="exposure-line"><span class="exposure-score">' + escapeHtml(exposure.index) +
       '</span> out of 100 on the winter respiratory exposure index</p>' +
@@ -652,7 +676,7 @@ function renderNeutropenia(inputs) {
       factItem('Mask, ' + exposure.maskLabel + ' tier', comp.mask + ' points') +
       factItem('Dry air, ' + exposure.humidityPct + ' percent humidity', comp.dryness + ' points') +
       '</dl>' +
-      '<p class="risk-meta">' + escapeHtml(redFlags.guidance) + '</p>';
+      '<p class="risk-meta">' + escapeHtml(exposureGuidance) + '</p>';
   }
 }
 
@@ -1513,17 +1537,70 @@ function updateLogTempHint() {
   el.hidden = text === '';
 }
 
+// P0-2 (v16): evaluate structured log-form symptoms on change, independently
+// of numeric temperature validity. Selecting chest pain in the log form must
+// raise the 911 alert immediately, even before Add is pressed and even when
+// the temperature field holds an invalid or incomplete value.
+function handleLogFormSymptomChange() {
+  updateNotesNotice();
+  updateLogTempHint();
+  const symptom = fieldValue('#log-symptom') || 'None';
+  const flags = symptomFlags(symptom);
+  const parsed = parseTemperature(fieldValue('#log-temp'), fieldValue('#log-temp-unit'));
+  const evaluation = evaluateRedFlags({
+    tempF: parsed.status === 'valid' ? parsed.tempF : null,
+    tempC: parsed.status === 'valid' ? parsed.tempC : null,
+    tempInvalid: parsed.status === 'invalid',
+    ...flags
+  });
+  const tier = evaluationTier(evaluation);
+  if (tier === TIER_NONE) {
+    return;
+  }
+  // Resolve together with the planner and the saved log so the alert never
+  // contradicts a higher-severity active event (P0-1).
+  const plannerInputs = readInputs();
+  const plannerRedFlags = evaluateRedFlags(plannerInputs.symptoms);
+  const plannerTier = evaluationTier(plannerRedFlags);
+  let combinedCurrent = null;
+  if (tier !== TIER_NONE && plannerTier !== TIER_NONE) {
+    combinedCurrent = tierRank(tier) >= tierRank(plannerTier) ? evaluation : plannerRedFlags;
+  } else if (tier !== TIER_NONE) {
+    combinedCurrent = evaluation;
+  } else if (plannerTier !== TIER_NONE) {
+    combinedCurrent = plannerRedFlags;
+  }
+  const resolved = resolveActiveTriage({
+    current: combinedCurrent,
+    logEntries: state.log,
+    acknowledgedAt: state.urgentAckAt
+  });
+  const triage = $('#log-triage');
+  if (triage && resolved.urgent) {
+    triage.hidden = false;
+    const reasons = (resolved.reasons || []).join('; ');
+    triage.innerHTML =
+      escapeHtml(resolved.banner || tierBanner(resolved.tier) || TRIAGE_BANNER) +
+      '<span class="redflag-reasons">' +
+      (reasons ? 'Reasons: ' + escapeHtml(reasons) + '. ' : '') +
+      escapeHtml(resolved.guidance || '') +
+      '</span>';
+  }
+}
+
 function handleLogSubmit(event) {
   event.preventDefault();
   const parsed = parseTemperature(fieldValue('#log-temp'), fieldValue('#log-temp-unit'));
   const symptom = fieldValue('#log-symptom') || 'None';
   const note = fieldValue('#log-note');
   const flags = symptomFlags(symptom);
-  // P0-2: structured emergency symptoms are evaluated INDEPENDENTLY and
+  // P0-2 (v16): structured emergency symptoms are evaluated INDEPENDENTLY and
   // IMMEDIATELY. An invalid or unit-mismatched temperature never returns
   // early before chest pain, breathing difficulty, confusion, or bleeding
   // are checked, and presenting urgent instructions is separate from saving
-  // a reading.
+  // a reading. When the temperature is invalid but a structured emergency
+  // symptom is selected, the symptom is preserved with no measurement and an
+  // explicit error, never the malformed number.
   const tempF = parsed.status === 'valid' ? parsed.tempF : null;
   const tempC = parsed.status === 'valid' ? parsed.tempC : null;
   const evaluation = evaluateRedFlags({
@@ -1534,13 +1611,29 @@ function handleLogSubmit(event) {
   });
   const tier = evaluationTier(evaluation);
 
-  // v15.1 P0: the log triage banner consumes the same severity-first
-  // resolver as every other surface. The just-submitted evaluation competes
-  // as the current event against the existing log, so a lower-tier
-  // submission can never show "Call Oncology Triage Line Now" while an
-  // unacknowledged 911 emergency is active.
+  // P0-1 (v16): the log triage banner resolves the PLANNER's current
+  // symptoms, the just-submitted evaluation, and the saved log TOGETHER
+  // through the single severity-first resolver. A planner chest-pain
+  // checkbox followed by a logged fever must still show 911, never
+  // "Call Oncology Triage Line Now".
+  const plannerInputs = readInputs();
+  const plannerEvaluation = plannerInputs.symptoms;
+  const plannerRedFlags = evaluateRedFlags(plannerEvaluation);
+  const plannerTier = evaluationTier(plannerRedFlags);
+
+  // Build the combined current event: the higher-severity of the planner and
+  // the submission wins as the "current" input to the resolver.
+  let combinedCurrent = null;
+  if (tier !== TIER_NONE && plannerTier !== TIER_NONE) {
+    combinedCurrent = tierRank(tier) >= tierRank(plannerTier) ? evaluation : plannerRedFlags;
+  } else if (tier !== TIER_NONE) {
+    combinedCurrent = evaluation;
+  } else if (plannerTier !== TIER_NONE) {
+    combinedCurrent = plannerRedFlags;
+  }
+
   const submittedResolved = resolveActiveTriage({
-    current: tier !== TIER_NONE ? evaluation : null,
+    current: combinedCurrent,
     logEntries: state.log,
     acknowledgedAt: state.urgentAckAt
   });
@@ -1561,9 +1654,16 @@ function handleLogSubmit(event) {
     }
   }
 
-  if (parsed.status === 'invalid') {
-    // The reading is an entry error, not a measurement: show the hint and
-    // do not save it. The urgent instructions above still stand.
+  // P0-2 (v16): an invalid temperature never suppresses a structured
+  // emergency symptom. When a 911-tier or oncology-tier symptom is selected,
+  // the entry is saved with no measurement (tempF/tempC null) and the
+  // explicit invalid-temperature flag, so the emergency survives in the log,
+  // the handoff, and every export. Only a submission with NO safety-relevant
+  // symptom and an invalid temperature is rejected as a pure entry error.
+  const hasStructuredSymptom = tier !== TIER_NONE;
+  if (parsed.status === 'invalid' && !hasStructuredSymptom) {
+    // Pure entry error with no safety-relevant symptom: show the hint and do
+    // not save. The urgent instructions above still stand.
     updateLogTempHint();
     return;
   }
@@ -1572,6 +1672,7 @@ function handleLogSubmit(event) {
     timestamp: new Date().toISOString(),
     tempF,
     tempC,
+    tempInvalid: parsed.status === 'invalid',
     symptom,
     note,
     triage: evaluation.urgent,
@@ -1610,11 +1711,16 @@ function handleLogSubmit(event) {
 function currentExportState() {
   const preset = activePreset();
   const demoData = isDemoData();
+  // P1 #5 (v16): per-entry provenance for the clinic print.
+  const hasUserEntries = state.log.some((entry) => entry && entry.provenance === 'user');
+  const hasDemoEntries = state.log.some((entry) => entry && entry.provenance === 'demo');
   return {
     generatedAt: new Date().toISOString(),
     now: Date.now(),
     acknowledgedAt: state.urgentAckAt,
     demoData,
+    hasUserEntries,
+    hasDemoEntries,
     preset: preset
       ? { id: preset.id, name: preset.name, regimen: preset.regimen, demoData }
       : null,
@@ -1683,12 +1789,14 @@ function handleExportJson() {
   downloadText('oncowarmth-report.json', buildJsonReport(currentExportState()), 'application/json;charset=utf-8');
 }
 
-// ---------- Zero-PHI Visit Summary exports ----------
+// ---------- Field-Limited Visit Summary exports ----------
 
-// Compile the zero-PHI visit summary context from live session state. Only
-// the allowlisted fields are included: regimen, cycleDay, checklist readiness
-// count, and per-entry timestamp/tempF/symptoms/coldExposureFlag. Names,
-// free-text notes, and all other PII are never read or exported.
+// Compile the field-limited visit summary context from live session state.
+// Only the allowlisted fields are included: regimen, cycleDay, checklist
+// readiness count, and per-entry timestamp/tempF/symptoms/coldExposureFlag.
+// Names, free-text notes, and all other direct identifiers are never read or
+// exported. Timestamps and health observations can still be sensitive; the
+// export says so and tells the caregiver to review before sharing (P1 #7).
 function currentVisitSummaryConfig() {
   const inputs = state.inputs || readInputs();
   return {
@@ -1758,11 +1866,22 @@ function currentMlProbability(inputs) {
 
 function currentHandoffState() {
   const inputs = state.inputs || readInputs();
+  // P1 #5 (v16): detect whether any log entry is a personal observation
+  // (provenance 'user') so the handoff never stamps a personal emergency
+  // under a scenario-wide "DEMO DATA, NOT A PATIENT" banner.
+  const hasUserEntries = state.log.some(
+    (entry) => entry && entry.provenance === 'user'
+  );
+  const hasDemoEntries = state.log.some(
+    (entry) => entry && entry.provenance === 'demo'
+  );
   return {
     generatedAt: new Date().toISOString(),
     now: Date.now(),
     acknowledgedAt: state.urgentAckAt,
     demoData: isDemoData(),
+    hasUserEntries,
+    hasDemoEntries,
     redFlags: state.neutropenia ? state.neutropenia.redFlags : null,
     urgentState: state.urgentState,
     thermalRisk: state.thermalRisk,
@@ -2223,12 +2342,10 @@ function bindEvents() {
   if (logForm) {
     logForm.addEventListener('submit', handleLogSubmit);
     logForm.addEventListener('input', () => {
-      updateNotesNotice();
-      updateLogTempHint();
+      handleLogFormSymptomChange();
     });
     logForm.addEventListener('change', () => {
-      updateNotesNotice();
-      updateLogTempHint();
+      handleLogFormSymptomChange();
     });
   }
   // The urgent acknowledgment button lives inside the re-rendered hero, so it
@@ -2242,7 +2359,11 @@ function bindEvents() {
       }
       state.urgentAckAt = new Date().toISOString();
       savePreference(URGENT_ACK_KEY, state.urgentAckAt);
+      // P1 #4 (v16): re-render EVERY surface after acknowledgment, not just
+      // the hero. The log rows, banners, handoff, and prints all consume the
+      // same resolver and must all reflect the acknowledged state.
       renderAll();
+      renderLog();
     });
   }
   const clearBtn = $('#log-clear');
@@ -2330,15 +2451,43 @@ function bindEvents() {
   window.addEventListener('hashchange', () => {
     applyPlanFromHash();
   });
-  // Cross-tab synchronization (P1 #17): when another tab writes the log,
+  // Cross-tab synchronization (P1 #4, v16): when another tab writes the log,
   // merge by stable entry ID so two tabs never drop each other's rows (a 911
-  // event is never lost to a stale in-memory array).
+  // event is never lost to a stale in-memory array). When another tab CLEARS
+  // the log (stored empty + generation > 0), the local copy is REPLACED, not
+  // merged, so a cleared emergency is never resurrected. Acknowledgment
+  // changes on URGENT_ACK_KEY also propagate across tabs.
   window.addEventListener('storage', (event) => {
-    if (event.key !== STORAGE_KEY) {
+    if (event.key === URGENT_ACK_KEY) {
+      state.urgentAckAt = loadPreference(URGENT_ACK_KEY);
+      renderAll();
+      renderLog();
+      return;
+    }
+    if (event.key !== STORAGE_KEY && event.key !== STORAGE_GENERATION_KEY) {
       return;
     }
     const report = loadLogWithReport();
-    state.log = mergeEntries(state.log, report.entries);
+    // P1 #4 (v16): detect a cross-tab clear. When the stored log is empty and
+    // the generation counter is above zero, another tab cleared the log;
+    // replace the local copy instead of merging stale entries back.
+    let isClear = false;
+    if (report.entries.length === 0 && state.log.length > 0) {
+      try {
+        const genRaw = window.localStorage.getItem(STORAGE_GENERATION_KEY);
+        const gen = genRaw === null ? 0 : Number(genRaw);
+        if (Number.isFinite(gen) && gen > 0) {
+          isClear = true;
+        }
+      } catch (err) {
+        isClear = false;
+      }
+    }
+    if (isClear) {
+      state.log = [];
+    } else {
+      state.log = mergeEntries(state.log, report.entries);
+    }
     if (report.dropped > 0) {
       showStorageWarning(
         'Warning: ' + report.dropped + ' corrupt log ' +

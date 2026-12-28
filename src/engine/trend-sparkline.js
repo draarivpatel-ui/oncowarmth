@@ -33,7 +33,7 @@ const SVG_NS = 'http' + '://www.w3.org/2000/svg';
 
 // Symptoms that indicate a cold-exposure event. These map to the caregiver
 // log dropdown options and drive the cold-exposure flag marker on the
-// sparkline and in the zero-PHI visit summary export.
+// sparkline and in the field-limited visit summary export.
 export const COLD_EXPOSURE_SYMPTOMS = ['Chills', 'Numbness or tingling', 'Pain on cold contact'];
 
 export function isColdExposureSymptom(symptom) {
@@ -93,7 +93,8 @@ export function buildTrendSparklineModel(config = {}) {
       feverSpike,
       chills,
       triage: Boolean(entry.triage),
-      flagged: coldExposure || feverSpike || Boolean(entry.triage)
+      hypothermia: Boolean(entry.hypothermia),
+      flagged: coldExposure || feverSpike || Boolean(entry.triage) || Boolean(entry.hypothermia)
     });
   }
 
@@ -101,7 +102,8 @@ export function buildTrendSparklineModel(config = {}) {
   const thresholdCrossings = points.filter((p) => p.feverSpike).length;
   const coldExposureCount = points.filter((p) => p.coldExposure).length;
   const chillsCount = points.filter((p) => p.chills).length;
-  const urgentCount = points.filter((p) => p.triage).length;
+  // P1 #3 (v16): urgent count includes hypothermia-guard entries.
+  const urgentCount = points.filter((p) => p.triage || p.hypothermia).length;
 
   // Y domain always includes the threshold line so it is visible even when
   // every logged temperature sits below it.
@@ -473,6 +475,7 @@ export function renderTrendSparklineDom(model, options = {}) {
       (p.coldExposure ? ', cold-exposure flag' : '') +
       (p.feverSpike ? ', at or above the 100.4 F threshold' : '') +
       (p.triage ? ', urgent' : '') +
+      (p.hypothermia ? ', hypothermia urgent' : '') +
       ', ' +
       p.hoursAgo +
       ' hours ago';
@@ -482,8 +485,10 @@ export function renderTrendSparklineDom(model, options = {}) {
     gTitle.textContent = label;
     g.appendChild(gTitle);
 
-    if (p.triage) {
-      // Urgent: double ring in the alert color.
+    if (p.triage || p.hypothermia) {
+      // Urgent safety event (triage flag or hypothermia guard): double ring
+      // in the alert color. P1 #3 (v16): hypothermia entries get the same
+      // urgent ring as triage entries.
       const outer = svgEl('circle', {
         cx: Math.round(cx * 100) / 100,
         cy: Math.round(cy * 100) / 100,

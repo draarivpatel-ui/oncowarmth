@@ -53,12 +53,14 @@ export function localDayOffset(fromMs, toMs) {
 }
 
 // Symptom severity tiers for the strip dot: 0 = no entry or "None",
-// 1 = noted non-urgent symptom, 2 = urgent (triage) entry.
+// 1 = noted non-urgent symptom, 2 = urgent safety event (triage flag or
+// hypothermia guard). P1 #3 (v16): a hypothermia entry renders at severity 2
+// like any other urgent safety event, never severity 0.
 export function symptomSeverity(entry) {
   if (!entry) {
     return 0;
   }
-  if (entry.triage) {
+  if (entry.triage || entry.hypothermia) {
     return 2;
   }
   const symptom = entry.symptom;
@@ -207,7 +209,7 @@ export function buildSevenDayModel(config) {
     if (severity >= day.severity) {
       day.symptom = entry.symptom || 'None';
       day.severity = severity;
-      day.triage = Boolean(entry.triage);
+      day.triage = Boolean(entry.triage || entry.hypothermia);
     }
   }
 

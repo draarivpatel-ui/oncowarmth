@@ -185,9 +185,10 @@ test('CSV includes regimen, cycle day, and checklist context as comment lines', 
   assert.ok(csv.includes('# checklist_ready: 4 of 8'));
 });
 
-test('CSV includes the zero-PHI declaration comment', () => {
+test('CSV includes the field-limited declaration comment with sharing warning', () => {
   const csv = buildVisitSummaryCsv(SAMPLE_CONFIG);
-  assert.ok(csv.includes('zero-PHI export: no names, no notes, no PII'));
+  assert.ok(csv.includes('field-limited export: no names, no free-text notes, no direct identifiers'));
+  assert.ok(csv.includes('review before sharing'));
 });
 
 test('CSV includes the demo stamp only in demo mode', () => {
@@ -379,7 +380,8 @@ test('JSON top-level keys are the allowlisted set', () => {
     'generatedAt',
     'regimen',
     'reportType',
-    'schemaVersion'
+    'schemaVersion',
+    'sharingWarning'
   ]);
 });
 
@@ -436,7 +438,7 @@ test('JSON report handles an empty config without throwing', () => {
     report = JSON.parse(buildVisitSummaryJson({}));
   });
   assert.equal(report.app, 'OncoWarmth');
-  assert.equal(report.reportType, 'zero-phi-visit-summary');
+  assert.equal(report.reportType, 'field-limited-visit-summary');
   assert.deepEqual(report.entries, []);
 });
 

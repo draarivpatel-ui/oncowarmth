@@ -12,6 +12,7 @@
 //     the UI can warn when a write or removal was rejected by the browser.
 
 export const STORAGE_KEY = 'oncowarmth-caregiver-log-v1';
+export const STORAGE_GENERATION_KEY = 'oncowarmth-caregiver-log-generation';
 export const THEME_KEY = 'oncowarmth-theme';
 export const LARGE_TEXT_KEY = 'oncowarmth-large-text';
 export const URGENT_ACK_KEY = 'oncowarmth-urgent-ack';
@@ -48,7 +49,7 @@ export function isValidLogEntry(entry) {
       return false;
     }
   }
-  for (const key of ['triage', 'hypothermia']) {
+  for (const key of ['triage', 'hypothermia', 'tempInvalid']) {
     if (key in entry && typeof entry[key] !== 'boolean') {
       return false;
     }
@@ -147,6 +148,34 @@ export function loadLog(storage = defaultStorage()) {
   return loadLogWithReport(storage).entries;
 }
 
+// Current log generation counter. Every clear increments it; entries written
+// under an older generation are tombstoned and never resurrected by a stale
+// tab merge (P1 #4, v16).
+export function loadGeneration(storage = defaultStorage()) {
+  if (!storage) {
+    return 0;
+  }
+  try {
+    const raw = storage.getItem(STORAGE_GENERATION_KEY);
+    const n = raw === null ? 0 : Number(raw);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+  } catch (err) {
+    return 0;
+  }
+}
+
+function saveGeneration(generation, storage = defaultStorage()) {
+  if (!storage) {
+    return false;
+  }
+  try {
+    storage.setItem(STORAGE_GENERATION_KEY, String(generation));
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
 // Save the full log. Returns true only when the write succeeded.
 export function saveLog(entries, storage = defaultStorage()) {
   if (!storage) {
@@ -185,9 +214,31 @@ export function ensureEntryId(entry, existingEntries) {
 // merged by stable ID with the caller's in-memory list, and the new entry is
 // appended before one write. Returns { entries, ok } where ok is false when
 // the browser rejected the write (the caller must warn the user).
+//
+// P1 #4 (v16): the merge is generation-aware. When the stored log is empty
+// but a generation counter above zero exists, another tab already cleared
+// the log; the caller's in-memory entries are stale and are NOT merged back,
+// so a cleared emergency is never resurrected.
 export function addEntryWithStatus(entries, entry, storage = defaultStorage()) {
   const stored = loadLog(storage);
-  const merged = mergeEntries(Array.isArray(entries) ? entries : [], stored);
+  let merged;
+  if (stored.length === 0 && storage) {
+    let genRaw = null;
+    try {
+      genRaw = storage.getItem(STORAGE_GENERATION_KEY);
+    } catch (err) {
+      genRaw = null;
+    }
+    const gen = genRaw === null ? 0 : Number(genRaw);
+    if (Number.isFinite(gen) && gen > 0 && Array.isArray(entries) && entries.length > 0) {
+      // A clear happened in another tab. Do not resurrect stale entries.
+      merged = [];
+    } else {
+      merged = mergeEntries(Array.isArray(entries) ? entries : [], stored);
+    }
+  } else {
+    merged = mergeEntries(Array.isArray(entries) ? entries : [], stored);
+  }
   const withId = ensureEntryId(entry, merged);
   const next = merged.concat([withId]);
   const ok = saveLog(next, storage);
@@ -202,12 +253,19 @@ export function addEntry(entries, entry, storage = defaultStorage()) {
 
 // Clear the stored log. Returns { entries: [], ok } where ok is false when
 // the removal threw (the caller must warn that deletion may not persist).
+//
+// P1 #4 (v16): clearing bumps the generation counter and writes an empty
+// array (not removeItem), so every other tab sees the deletion on its next
+// storage event and a stale in-memory copy can never repopulate the cleared
+// generation.
 export function clearLogWithStatus(storage = defaultStorage()) {
   if (!storage) {
     return { entries: [], ok: false };
   }
   try {
-    storage.removeItem(STORAGE_KEY);
+    const nextGen = loadGeneration(storage) + 1;
+    saveGeneration(nextGen, storage);
+    storage.setItem(STORAGE_KEY, JSON.stringify([]));
     return { entries: [], ok: true };
   } catch (err) {
     return { entries: [], ok: false };

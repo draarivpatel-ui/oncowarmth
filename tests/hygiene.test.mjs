@@ -91,10 +91,10 @@ test('package.json declares module type and zero dependencies', () => {
   assert.ok(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0);
 });
 
-test('service worker cache names use oncowarmth-v16 and prune older oncowarmth-* caches', () => {
+test('service worker cache names use oncowarmth-v17 and prune older oncowarmth-* caches', () => {
   const sw = readRoot('sw.js');
   assert.ok(sw.includes("const CACHE_SCOPE = 'oncowarmth-'"));
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v16-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v17-shell'"));
   assert.ok(sw.includes('key.startsWith(CACHE_SCOPE) && key !== CACHE_NAME'));
   assert.ok(sw.includes('caches.open(CACHE_NAME).then((cache) =>'));
 });
@@ -454,7 +454,7 @@ test('the .copied button state meets WCAG AA text and 1.4.11 border contrast in 
   }
 });
 
-// ---------- v13: 72-hour trend sparkline and zero-PHI visit summary ----------
+// ---------- v13: 72-hour trend sparkline and field-limited visit summary ----------
 
 test('index.html offers the 72-hour trend sparkline container and caption', () => {
   const index = readRoot('index.html');
@@ -463,11 +463,11 @@ test('index.html offers the 72-hour trend sparkline container and caption', () =
   assert.ok(index.includes('72-hour symptom and cold-exposure trend'));
 });
 
-test('index.html offers the zero-PHI visit summary export buttons', () => {
+test('index.html offers the field-limited visit summary export buttons', () => {
   const index = readRoot('index.html');
   assert.ok(index.includes('id="visit-summary-csv"'));
   assert.ok(index.includes('id="visit-summary-json"'));
-  assert.ok(index.includes('zero-PHI'));
+  assert.ok(index.includes('field-limited'));
   assert.ok(index.includes('never contain names or free-text notes'));
 });
 

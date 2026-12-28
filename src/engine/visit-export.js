@@ -1,6 +1,6 @@
-// Zero-PHI Visit Summary export: one-click CSV and JSON builders that
-// compile the caregiver log into a minimal, de-identified visit summary for
-// oncology appointments.
+// Field-limited Visit Summary export: one-click CSV and JSON builders that
+// compile the caregiver log into a minimal visit summary for oncology
+// appointments.
 //
 // STRICT field allowlist. The export contains ONLY:
 //   - timestamp          (ISO string of the log entry)
@@ -13,8 +13,15 @@
 //
 // The export NEVER contains: patient name, caregiver name, free-text notes,
 // the "Other" symptom free-text, dates of birth, addresses, phone numbers,
-// ML scores, or any other PII/PHI. Free-text notes are dropped entirely
-// rather than redacted, so no note content can leak through any field.
+// ML scores, or any other direct identifiers. Free-text notes are dropped
+// entirely rather than redacted, so no note content can leak through any
+// field.
+//
+// P1 #7 (v16) disclosure accuracy: this export still contains timestamps and
+// health observations (temperatures, symptoms, treatment context). Those can
+// be sensitive even without names. The file says so explicitly instead of
+// claiming categorical anonymity, and tells the caregiver to review it
+// before sharing.
 //
 // CSV formula-injection neutralization (OWASP): any string cell whose first
 // non-whitespace character is a spreadsheet formula trigger (=, +, -, @) or
@@ -64,7 +71,7 @@ export function neutralizeCsvCell(value) {
   return s;
 }
 
-// Compile the zero-PHI visit summary model from log entries and session
+// Compile the field-limited visit summary model from log entries and session
 // context. Pure function: same input always produces the same output.
 // config: {
 //   logEntries: [...],      caregiver log entries
@@ -102,10 +109,12 @@ export function buildVisitSummaryModel(config = {}) {
 
   return {
     app: 'OncoWarmth',
-    reportType: 'zero-phi-visit-summary',
+    reportType: 'field-limited-visit-summary',
     schemaVersion: 1,
     generatedAt,
     boundary: BOUNDARY_SHORT,
+    sharingWarning:
+      'This export contains timestamps and health observations (temperatures, symptoms, treatment context) but no names or free-text notes. Those details can still be sensitive. Review the file before sharing and share it only with your care team.',
     demoData,
     demoDataStamp: demoData ? DEMO_DATA_STAMP : null,
     regimen,
@@ -117,11 +126,13 @@ export function buildVisitSummaryModel(config = {}) {
   };
 }
 
-// Build the zero-PHI visit summary as CSV. Session-level fields (regimen,
-// cycleDay, checklistReadyCount) appear as RFC-4180-quoted comment lines at
-// the top, followed by the header row and one row per log entry carrying
-// only timestamp, tempF, symptoms, and coldExposureFlag. Every string cell
-// passes through OWASP formula-injection neutralization.
+// Build the field-limited visit summary as CSV. Session-level fields
+// (regimen, cycleDay, checklistReadyCount) appear as RFC-4180-quoted comment
+// lines at the top, followed by the header row and one row per log entry
+// carrying only timestamp, tempF, symptoms, and coldExposureFlag. Every
+// string cell passes through OWASP formula-injection neutralization.
+// P1 #7 (v16): the comment line states the actual field exclusions and a
+// sharing warning instead of claiming categorical anonymity.
 export function buildVisitSummaryCsv(config = {}) {
   const model = buildVisitSummaryModel(config);
   const lines = [];
@@ -139,7 +150,11 @@ export function buildVisitSummaryCsv(config = {}) {
       '# checklist_ready: ' + model.checklistReadyCount + ' of ' + model.checklistTotalCount
     )
   );
-  lines.push(neutralizeCsvCell('# zero-PHI export: no names, no notes, no PII'));
+  lines.push(
+    neutralizeCsvCell(
+      '# field-limited export: no names, no free-text notes, no direct identifiers. Contains timestamps and health observations; review before sharing and share only with your care team.'
+    )
+  );
 
   lines.push(VISIT_SUMMARY_CSV_HEADER);
   for (const entry of model.entries) {
@@ -155,9 +170,9 @@ export function buildVisitSummaryCsv(config = {}) {
   return lines.join('\n') + '\n';
 }
 
-// Build the zero-PHI visit summary as deterministic canonical JSON. Keys are
-// sorted recursively; undefined coerces to null. Same input always produces
-// the same string.
+// Build the field-limited visit summary as deterministic canonical JSON.
+// Keys are sorted recursively; undefined coerces to null. Same input always
+// produces the same string.
 export function buildVisitSummaryJson(config = {}) {
   const model = buildVisitSummaryModel(config);
   return JSON.stringify(JSON.parse(canonicalJson(model)), null, 2) + '\n';

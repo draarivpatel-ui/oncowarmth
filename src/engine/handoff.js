@@ -29,6 +29,7 @@ import {
   entryAssessment,
   entryTriageFlag,
   entryNoteAssessment,
+  entryProvenance,
   loggedUrgentEntries
 } from './export.js';
 import {
@@ -259,7 +260,10 @@ export function handoffTemperatureLog({ logEntries, now = Date.now(), acknowledg
       noteAssessment: entryNoteAssessment(entry),
       status,
       assessment: entryAssessment(entry),
-      unreadNote: entryHasUnreadNote(entry)
+      unreadNote: entryHasUnreadNote(entry),
+      // P1 #5 (v16): per-entry provenance so personal observations are
+      // labeled individually, never covered by a scenario-wide demo stamp.
+      provenance: entryProvenance(entry)
     };
   });
 
@@ -317,6 +321,14 @@ export function buildShiftHandoffModel(state = {}) {
   const logEntries = state.logEntries || [];
   const generatedAt = state.generatedAt || null;
   const demoData = Boolean(state.demoData);
+  // P1 #5 (v16): per-entry provenance. When the log holds personal
+  // observations (provenance 'user'), the scenario-wide "DEMO DATA, NOT A
+  // PATIENT" stamp must not cover them. The stamp becomes a mixed-context
+  // notice that names both populations explicitly.
+  const hasUserEntries = Boolean(state.hasUserEntries) ||
+    logEntries.some((e) => e && e.provenance === 'user');
+  const hasDemoEntries = Boolean(state.hasDemoEntries) ||
+    logEntries.some((e) => e && e.provenance === 'demo');
   const mlProbability = Number.isFinite(state.mlProbability) ? state.mlProbability : null;
   const checklistMask = Number.isInteger(state.checklistMask) ? state.checklistMask : 0;
   const timelineCycle = Number.isInteger(state.timelineCycle) ? state.timelineCycle : 1;
@@ -368,12 +380,27 @@ export function buildShiftHandoffModel(state = {}) {
   const acknowledgedUrgent = classified.acknowledged;
   const historicalUrgent = classified.historical;
 
+  // P1 #5 (v16): provenance-aware demo stamp. Three cases:
+  //   - demo scenario + only demo entries: full "DEMO DATA, NOT A PATIENT"
+  //   - demo scenario + any personal (user) entries: mixed-context notice
+  //     that separates the two populations, never a blanket demo stamp
+  //   - custom scenario: no demo stamp at all
+  let demoStamp = null;
+  if (demoData && hasUserEntries) {
+    demoStamp =
+      'MIXED CONTEXT: scenario settings are demo preset data. Log entries marked "your entry" are personal observations, not demo data.';
+  } else if (demoData) {
+    demoStamp = DEMO_DATA_STAMP;
+  }
+
   return {
     title: HANDOFF_TITLE,
     generatedAt,
     generatedAtDisplay: generatedAt ? formatLocalTime(generatedAt) : '',
     demoData,
-    demoDataStamp: demoData ? DEMO_DATA_STAMP : null,
+    hasUserEntries,
+    hasDemoEntries,
+    demoDataStamp: demoStamp,
     safety,
     regimen,
     tempLog,
@@ -465,6 +492,14 @@ export function buildShiftHandoffText(state = {}) {
       if (entry.noteAssessment === 'not assessed') {
         line += ' | note assessment: not assessed';
       }
+      // P1 #5 (v16): per-entry origin label.
+      const originText =
+        entry.provenance === 'demo'
+          ? 'demo preset example'
+          : entry.provenance === 'user'
+            ? 'your entry'
+            : 'entry';
+      line += ' | origin: ' + originText;
       lines.push(line);
     }
     if (!model.tempLog.hasRecordedTemp) {
@@ -642,18 +677,27 @@ export function buildShiftHandoffHtml(state = {}) {
     parts.push('<p class="handoff-empty">No log entries in the last 24 hours.</p>');
   } else {
     parts.push('<table class="handoff-log-table">');
-    parts.push('<tr><th>Time</th><th>Temperature</th><th>Symptom</th><th>Triage flag</th><th>Note assessment</th></tr>');
+    parts.push('<tr><th>Time</th><th>Temperature</th><th>Symptom</th><th>Triage flag</th><th>Note assessment</th><th>Origin</th></tr>');
     for (const entry of model.tempLog.entries) {
       const rowClass = entry.flagged ? ' class="handoff-log-flagged"' : '';
       const flagText = entry.flagged
         ? entry.triageFlag + (entry.status === 'acknowledged' ? ' (acknowledged)' : '')
         : entry.triageFlag;
+      // P1 #5 (v16): per-entry origin label so a personal observation is
+      // never covered by a scenario-wide demo stamp.
+      const originText =
+        entry.provenance === 'demo'
+          ? 'demo preset example'
+          : entry.provenance === 'user'
+            ? 'your entry'
+            : 'entry';
       parts.push(
         '<tr' + rowClass + '><td>' + escapeHtml(entry.displayTime) + '</td><td>' +
         escapeHtml(entry.tempText) + '</td><td>' + escapeHtml(entry.symptom) +
         (entry.note ? '<br><span class="handoff-unread">Note: ' + escapeHtml(entry.note) +
           (entry.unreadNote ? ' (not read by this app)' : '') + '</span>' : '') +
-        '</td><td>' + escapeHtml(flagText) + '</td><td>' + escapeHtml(entry.noteAssessment) + '</td></tr>'
+        '</td><td>' + escapeHtml(flagText) + '</td><td>' + escapeHtml(entry.noteAssessment) +
+        '</td><td>' + escapeHtml(originText) + '</td></tr>'
       );
     }
     parts.push('</table>');

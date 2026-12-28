@@ -9,7 +9,7 @@
 // an urgent entry. Rows the app cannot read (Other symptom or any free-text
 // note) export as "not assessed", never "none".
 
-import { TRIAGE_BANNER, resolveActiveTriage } from './neutropenia.js';
+import { TRIAGE_BANNER, resolveActiveTriage, entryIsSafetyEvent, entryTier, classifyLogEntries, TIER_HYPOTHERMIA } from './neutropenia.js';
 import { PIPELINE_NOTICE } from './ml-triage.js';
 
 export const BOUNDARY_STATEMENT =
@@ -112,14 +112,24 @@ export function entryAssessment(entry) {
   if (entryHasUnreadNote(entry)) {
     return 'not assessed';
   }
-  return entry && entry.triage ? 'URGENT' : 'none';
+  // P1 #3 (v16): a hypothermia-guard entry is a safety event, not "none".
+  if (entry && entry.triage) {
+    return 'URGENT';
+  }
+  if (entry && entry.hypothermia) {
+    return 'HYPOTHERMIA';
+  }
+  return 'none';
 }
 
-// Urgent entries across the whole log (not just the last 24 hours), newest
-// last. Used by every export so none can contradict the log.
+// Safety-event entries across the whole log (not just the last 24 hours),
+// newest last. P1 #3 (v16): uses the safety-event classifier so a
+// hypothermia-guard entry (below 95 F) counts as urgent in every export, not
+// just the seven oncology triage flags. Used by every export so none can
+// contradict the log.
 export function loggedUrgentEntries(logEntries) {
   const list = Array.isArray(logEntries) ? logEntries : [];
-  return list.filter((entry) => entry && entry.triage);
+  return list.filter((entry) => entryIsSafetyEvent(entry));
 }
 
 export function triageSummaryText(logEntries) {
@@ -135,10 +145,14 @@ export function triageSummaryText(logEntries) {
   }
   const tempText =
     latest.tempF === null || latest.tempF === undefined ? 'temperature not entered' : latest.tempF + ' F';
+  // P1 #3 (v16): label the safety-event type explicitly so a hypothermia
+  // entry never reads as a generic "urgent" row that contradicts the
+  // HYPOTHERMIA flag on the same export.
+  const kindLabel = entryTier(latest) === TIER_HYPOTHERMIA ? 'hypothermia urgent' : 'urgent';
   return (
     'Triage summary: ' +
     urgent.length +
-    ' urgent log ' +
+    ' ' + kindLabel + ' log ' +
     (urgent.length === 1 ? 'entry' : 'entries') +
     '; most recent ' +
     formatLocalTime(latest.timestamp) +
@@ -203,8 +217,12 @@ export function canonicalJson(value) {
 export function buildJsonReport(state) {
   const logEntries = state.logEntries || [];
   const loggedUrgent = loggedUrgentEntries(logEntries);
+  // P1 #3 (v16): current urgency includes the hypothermia guard, not just
+  // the seven oncology triage flags.
   const currentUrgent = Boolean(
-    state.neutropenia && state.neutropenia.redFlags && state.neutropenia.redFlags.urgent
+    state.neutropenia &&
+      state.neutropenia.redFlags &&
+      (state.neutropenia.redFlags.urgent || state.neutropenia.redFlags.hypothermia)
   );
   const thermalInput = (state.thermalRisk && state.thermalRisk.input) || null;
   const report = {
@@ -280,6 +298,7 @@ export function buildJsonReport(state) {
       symptom: entry.symptom ?? null,
       note: entry.note ?? null,
       triage: Boolean(entry.triage),
+      hypothermia: Boolean(entry.hypothermia),
       triageFlag: entryTriageFlag(entry),
       noteAssessment: entryNoteAssessment(entry),
       provenance: entryProvenance(entry),
@@ -392,13 +411,26 @@ export function buildHandoffHtml(state) {
       '</ul>';
   }
 
-  const demoStamp = state.demoData
-    ? '<p class="urgent"><strong>' + escapeHtml(DEMO_DATA_STAMP) + '</strong></p>'
-    : '';
+  // P1 #5 (v16): provenance-aware demo stamp for the clinic print. When the
+  // log holds personal observations alongside a demo scenario, a mixed-context
+  // notice separates the two populations instead of a blanket demo stamp.
+  const hasUserEntries = Boolean(state.hasUserEntries) ||
+    logEntries.some((e) => e && e.provenance === 'user');
+  let demoStamp = '';
+  if (state.demoData && hasUserEntries) {
+    demoStamp =
+      '<p class="urgent"><strong>MIXED CONTEXT: scenario settings are demo preset data. Log entries marked "your entry" are personal observations, not demo data.</strong></p>';
+  } else if (state.demoData) {
+    demoStamp = '<p class="urgent"><strong>' + escapeHtml(DEMO_DATA_STAMP) + '</strong></p>';
+  }
 
   const logRows = logEntries
-    .map(
-      (entry) =>
+    .map((entry) => {
+      // P1 #5 (v16): per-entry origin label in the clinic print.
+      const prov = entryProvenance(entry);
+      const originText =
+        prov === 'demo' ? 'demo preset example' : prov === 'user' ? 'your entry' : 'entry';
+      return (
         '<tr><td>' +
         escapeHtml(formatLocalTime(entry.timestamp)) +
         '</td><td>' +
@@ -411,8 +443,11 @@ export function buildHandoffHtml(state) {
         escapeHtml(entryTriageFlag(entry)) +
         '</td><td>' +
         escapeHtml(entryNoteAssessment(entry)) +
+        '</td><td>' +
+        escapeHtml(originText) +
         '</td></tr>'
-    )
+      );
+    })
     .join('');
 
   const components = thermal.components || {};
@@ -506,7 +541,7 @@ export function buildHandoffHtml(state) {
     redFlagParagraph,
     '<h2>Caregiver Symptom and Oral Temperature Log</h2>',
     '<p>' + escapeHtml(triageSummaryText(logEntries)) + '</p>',
-    '<table><tr><th>Time</th><th>Temp F</th><th>Symptom</th><th>Note</th><th>Triage flag</th><th>Note assessment</th></tr>' +
+    '<table><tr><th>Time</th><th>Temp F</th><th>Symptom</th><th>Note</th><th>Triage flag</th><th>Note assessment</th><th>Origin</th></tr>' +
       logRows +
       '</table>',
     '<h2>Machine Learning Demo Note</h2>',

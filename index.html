@@ -208,7 +208,7 @@
 
     <section id="log-section" class="card" aria-labelledby="log-heading">
       <h2 id="log-heading"><span class="step-number">8</span> Caregiver symptom and temperature log</h2>
-      <form id="log-form" class="log-form">
+      <form id="log-form" class="log-form" novalidate>
         <label for="log-temp">Oral temperature
           <span class="temp-row">
             <input type="number" id="log-temp" step="any">
@@ -269,8 +269,8 @@
         <button type="button" id="plan-copy" class="btn">Copy Plan Link</button>
       </div>
       <div class="export-buttons">
-        <button type="button" id="visit-summary-csv" class="btn">Download Visit Summary (CSV, zero-PHI)</button>
-        <button type="button" id="visit-summary-json" class="btn">Download Visit Summary (JSON, zero-PHI)</button>
+        <button type="button" id="visit-summary-csv" class="btn">Download Visit Summary (CSV, field-limited)</button>
+        <button type="button" id="visit-summary-json" class="btn">Download Visit Summary (JSON, field-limited)</button>
       </div>
       <p class="field-hint" id="visit-summary-note">Visit summary exports contain exactly these fields: entry timestamps (date and time), oral temperatures, structured symptom values, cold-exposure flags, the current regimen, the current cycle day, and the checklist readiness count. They never contain names or free-text notes. Timestamps and health details can still be sensitive: review the file before sharing it, and share it only with your care team.</p>
       <p class="field-hint" id="handoff-copy-status" hidden></p>
