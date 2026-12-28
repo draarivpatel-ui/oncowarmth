@@ -6,6 +6,7 @@ import {
   build24HourCurve,
   windChillF,
   regimenLabel,
+  clampCycleDay,
   BOUNDARY_SHORT,
   RISK_BANDS
 } from './engine/thermal-risk.js';
@@ -14,13 +15,20 @@ import {
   buildAncTimeline,
   respiratoryExposureIndex,
   evaluateRedFlags,
-  deriveUrgentState,
+  resolveActiveTriage,
+  evaluationTier,
+  entryTier,
+  tierBanner,
   cycleLengthValue,
   ANC_NOTICE,
   ANC_BASELINE,
   TRIAGE_BANNER,
   UNREAD_NOTES_NOTICE,
-  FEVER_THRESHOLD_F
+  FEVER_THRESHOLD_F,
+  TIER_NONE,
+  TIER_HYPOTHERMIA,
+  TIER_ONCOLOGY,
+  TIER_911
 } from './engine/neutropenia.js';
 import { parseTemperature } from './engine/temperature.js';
 import {
@@ -30,6 +38,7 @@ import {
   scenarioRiskText,
   MODEL_NOTICE,
   ML_IGNORED_NOTICE,
+  ML_INPUT_MISSING_NOTICE,
   PIPELINE_NOTICE,
   TRAINING_LIMITS_NOTICE
 } from './engine/ml-triage.js';
@@ -39,6 +48,8 @@ import {
   buildJsonReport,
   buildHandoffHtml,
   entryHasUnreadNote,
+  entryTriageFlag,
+  entryProvenance,
   escapeHtml,
   DEMO_DATA_STAMP
 } from './engine/export.js';
@@ -94,11 +105,13 @@ import {
 } from './engine/quick-reference.js';
 import { buildLineChart, buildRiskGauge, buildCycleRibbon } from './charts.js';
 import {
-  loadLog,
-  addEntry,
-  clearLog,
+  loadLogWithReport,
+  addEntryWithStatus,
+  clearLogWithStatus,
+  mergeEntries,
   loadPreference,
   savePreference,
+  STORAGE_KEY,
   THEME_KEY,
   LARGE_TEXT_KEY,
   URGENT_ACK_KEY,
@@ -178,6 +191,68 @@ function checked(selector) {
 function fieldValue(selector) {
   const el = $(selector);
   return el ? el.value : '';
+}
+
+// Raw presence of the planner number fields (P1 #7). The ML estimate requires
+// explicit valid inputs instead of silently inventing 40 F / 5 mph / day 1,
+// and the thermal panel discloses any assumption it makes for blank fields.
+const PLANNER_NUMBER_FIELDS = [
+  ['tempF', '#input-temp', 'air temperature'],
+  ['windMph', '#input-wind', 'wind speed'],
+  ['cycleDay', '#input-cycle-day', 'cycle day'],
+  ['cycleCount', '#input-cycle-count', 'cycle number'],
+  ['exposureMinutes', '#input-exposure', 'exposure minutes']
+];
+
+function readFieldStatus() {
+  const status = {};
+  for (const [key, selector, label] of PLANNER_NUMBER_FIELDS) {
+    const raw = fieldValue(selector).trim();
+    const value = Number(raw);
+    status[key] = {
+      label,
+      present: raw !== '' && Number.isFinite(value),
+      value: raw !== '' && Number.isFinite(value) ? value : null
+    };
+  }
+  return status;
+}
+
+// Surface an explicit warning when browser storage rejects a write or
+// removal (P1 #24). Silent failures previously let the UI claim an entry was
+// saved when it was not.
+function showStorageWarning(message) {
+  const el = $('#storage-warning');
+  if (!el) {
+    return;
+  }
+  el.textContent = message;
+  el.hidden = false;
+}
+
+function clearStorageWarning() {
+  const el = $('#storage-warning');
+  if (el) {
+    el.textContent = '';
+    el.hidden = true;
+  }
+}
+
+// Render batching (P1 #14): multi-step state applications (preset + checklist
+// + timeline from a shared link, hash changes) apply ALL state before ONE
+// render, so no surface ever shows a stale half-applied handoff.
+let renderBatchDepth = 0;
+
+function batchRender(fn) {
+  renderBatchDepth++;
+  try {
+    fn();
+  } finally {
+    renderBatchDepth--;
+  }
+  if (renderBatchDepth === 0) {
+    renderAll();
+  }
 }
 
 function prefersReducedMotion() {
@@ -476,6 +551,17 @@ function renderThermal(inputs) {
     )
     .join('');
   const actions = risk.actions.map((a) => '<li>' + escapeHtml(a) + '</li>').join('');
+  // Blank planner fields fall back to neutral defaults for the comfort index;
+  // the assumption is disclosed explicitly (P1 #7) instead of silently
+  // inventing 40 F / 5 mph / day 1.
+  const fieldStatus = readFieldStatus();
+  const assumed = PLANNER_NUMBER_FIELDS.filter(([key]) => !fieldStatus[key].present);
+  const assumptionNote =
+    assumed.length > 0
+      ? '<p class="risk-meta">Blank fields are treated as neutral defaults for this comfort index: ' +
+        escapeHtml(assumed.map(([, , label]) => label).join(', ')) +
+        '. Enter real values for a personal estimate.</p>'
+      : '';
   container.innerHTML =
     '<div class="split"><div>' +
     '<div class="risk-hero">' +
@@ -505,7 +591,8 @@ function renderThermal(inputs) {
       risk.input.exposureMinutes +
         ' minutes. Exposure minutes drive the pre-warm-car and exposure-limiting guidance and the daily pattern chart; the 0 to 100 index itself rates conditions, not duration.'
     ) +
-    '</dl>';
+    '</dl>' +
+    assumptionNote;
 }
 
 function renderNeutropenia(inputs) {
@@ -526,13 +613,16 @@ function renderNeutropenia(inputs) {
 
   const banner = $('#redflag-banner');
   if (banner) {
-    if (redFlags.urgent) {
+    // Tier-based (P0-3): the hypothermia guard raises its own urgent banner
+    // outside the seven oncology flags.
+    const tier = evaluationTier(redFlags);
+    if (tier !== TIER_NONE) {
       banner.hidden = false;
+      const reasons = (redFlags.reasonLabels || []).join('; ');
       banner.innerHTML =
-        escapeHtml(redFlags.banner || TRIAGE_BANNER) +
-        '<span class="redflag-reasons">Reasons: ' +
-        escapeHtml(redFlags.reasonLabels.join('; ')) +
-        '. ' +
+        escapeHtml(redFlags.banner || tierBanner(tier) || TRIAGE_BANNER) +
+        '<span class="redflag-reasons">' +
+        (reasons ? 'Reasons: ' + escapeHtml(reasons) + '. ' : '') +
         escapeHtml(redFlags.guidance) +
         '</span>';
     } else {
@@ -682,13 +772,37 @@ function renderMlScenario(inputs) {
     return;
   }
   const redFlags = state.neutropenia ? state.neutropenia.redFlags : null;
-  const logUrgent = Boolean(state.urgentState && state.urgentState.logUrgent);
-  const urgent = Boolean((redFlags && redFlags.urgent) || logUrgent);
+  // The shared resolver decides urgency (P0-1), so a logged 911 event or the
+  // hypothermia guard (P0-3) hides the percentage on every surface.
+  const urgent = Boolean(state.urgentState && state.urgentState.urgent);
+  const hypothermia = Boolean(redFlags && redFlags.hypothermia);
+  const tempInvalid = Boolean(redFlags && redFlags.tempInvalid);
   const tempAssessed = Boolean(redFlags && redFlags.tempAssessed);
-  if (urgent || !tempAssessed) {
-    const info = scenarioRiskText({ probability: NaN, urgent, tempAssessed });
+  // P1 #7: explicit valid inputs are required for an estimate; blank weather
+  // or cycle fields never silently become 40 F / 5 mph / day 1.
+  const fieldStatus = readFieldStatus();
+  const missing = PLANNER_NUMBER_FIELDS.filter(([key]) => !fieldStatus[key].present);
+  const mlRequiredMissing = missing.filter(([key]) => key === 'tempF' || key === 'windMph' || key === 'cycleDay');
+
+  if (urgent || hypothermia || tempInvalid || !tempAssessed || mlRequiredMissing.length > 0) {
+    let text;
+    if (!urgent && !hypothermia && !tempInvalid && tempAssessed && mlRequiredMissing.length > 0) {
+      text =
+        ML_INPUT_MISSING_NOTICE +
+        ' Missing: ' +
+        mlRequiredMissing.map(([, , label]) => label).join(', ') +
+        '.';
+    } else {
+      text = scenarioRiskText({
+        probability: NaN,
+        urgent,
+        tempAssessed,
+        tempInvalid,
+        hypothermia
+      }).text;
+    }
     el.innerHTML =
-      '<strong>' + escapeHtml(info.text) + '</strong> ' +
+      '<strong>' + escapeHtml(text) + '</strong> ' +
       escapeHtml(ML_IGNORED_NOTICE) + ' ' +
       escapeHtml(BOUNDARY_SHORT);
     return;
@@ -849,6 +963,12 @@ function renderTrendSparkline() {
   }
 }
 
+// P1 #5: only typed numeric temperatures are charted. A missing temperature
+// stays a GAP (null y) that breaks the line, never a coerced 0 F reading.
+function logTempValue(entry) {
+  return entry && typeof entry.tempF === 'number' && Number.isFinite(entry.tempF) ? entry.tempF : null;
+}
+
 function renderLogChart() {
   const container = $('#chart-log');
   if (!container) {
@@ -858,16 +978,14 @@ function renderLogChart() {
     container.innerHTML = '<p class="log-empty">No log entries yet. Add an oral temperature above to see the chart.</p>';
     return;
   }
-  const temps = state.log.map((e) => Number(e.tempF)).filter((v) => Number.isFinite(v));
+  const temps = state.log.map(logTempValue).filter((v) => v !== null);
   if (temps.length === 0) {
     container.innerHTML = '<p class="log-empty">No temperature readings yet. Entries without a temperature are not charted.</p>';
     return;
   }
   const min = Math.min.apply(null, temps.concat([FEVER_THRESHOLD_F])) - 0.5;
   const max = Math.max.apply(null, temps.concat([FEVER_THRESHOLD_F])) + 0.5;
-  const points = state.log
-    .map((e, i) => ({ x: i + 1, y: Number(e.tempF) }))
-    .filter((p) => Number.isFinite(p.y));
+  const points = state.log.map((e, i) => ({ x: i + 1, y: logTempValue(e) }));
   const threshold = state.log.map((e, i) => ({ x: i + 1, y: FEVER_THRESHOLD_F }));
   container.innerHTML = buildLineChart({
     ...chartSize(container, 22),
@@ -907,12 +1025,23 @@ function renderLog() {
         const tempText =
           entry.tempF === null || entry.tempF === undefined ? 'Temp not entered' : escapeHtml(entry.tempF) + ' F';
         const unread = entryHasUnreadNote(entry);
+        // Independent provenance tag (P1 #6): demo preset examples and
+        // personal observations are labeled per entry, never stamped by
+        // whatever persona happens to be active now.
+        const provenance = entryProvenance(entry);
+        const provenanceText =
+          provenance === 'demo' ? 'demo preset example' : provenance === 'user' ? 'your entry' : 'entry';
+        const safetyEvent = Boolean(entry.triage || entry.hypothermia);
+        const urgentBanner = safetyEvent
+          ? entry.banner || tierBanner(entryTier(entry)) || TRIAGE_BANNER
+          : null;
         return (
           '<li><span class="log-time">' + when + '</span><strong>' + tempText + '</strong><span>' +
           escapeHtml(entry.symptom === 'None' ? 'No symptom' : entry.symptom) + '</span>' +
           (entry.note ? '<span class="log-note">' + escapeHtml(entry.note) + '</span>' : '') +
           (unread ? '<span class="log-note">not assessed: this app does not read notes</span>' : '') +
-          (entry.triage ? '<span class="log-urgent">URGENT: ' + escapeHtml(entry.banner || TRIAGE_BANNER) + '</span>' : '') +
+          (urgentBanner ? '<span class="log-urgent">URGENT: ' + escapeHtml(urgentBanner) + '</span>' : '') +
+          '<span class="log-provenance">' + escapeHtml(provenanceText) + '</span>' +
           '</li>'
         );
       })
@@ -934,17 +1063,17 @@ function renderImpactHero(inputs) {
     return;
   }
   const flags = neutro.redFlags;
-  const urgent = urgentState.urgent;
+  // The shared severity-first resolver (P0-1) decides the hero banner and
+  // action: an unacknowledged 911 event is never displaced by a later
+  // oncology-tier fever or preset switch.
+  const resolved = urgentState;
+  const urgent = Boolean(resolved && resolved.urgent);
   const topAction = risk.actions.length > 0 ? risk.actions[0] : '';
   const demoData = isDemoData();
 
-  // The heading states the finding itself. An urgent red flag (current or
+  // The heading states the finding itself. An urgent event (current or
   // logged within 24 hours) always outranks the cold-comfort score.
-  const displayBanner = flags.urgent
-    ? flags.banner || TRIAGE_BANNER
-    : urgentState.latestEntry && urgentState.latestEntry.banner
-      ? urgentState.latestEntry.banner
-      : TRIAGE_BANNER;
+  const displayBanner = urgent ? resolved.banner || TRIAGE_BANNER : null;
   const heading = $('#impact-heading');
   if (heading) {
     heading.innerHTML = urgent
@@ -966,19 +1095,31 @@ function renderImpactHero(inputs) {
     today <= timeline.length
       ? 'Day ' + today + ' of this ' + timeline.length + '-day cycle'
       : 'Day ' + today + ' is past the end of this ' + timeline.length + '-day cycle';
-  const cycleText =
-    'Cold sensitivity peaks near day ' + peak.day + '. The illustrative ANC low falls near day ' + nadir.day +
-    ', when infection precautions matter most.';
+  // P2: a flat curve has no peak. Paclitaxel and warm-recovery regimens carry
+  // no day-specific acute curve, so say so instead of claiming "peaks near
+  // day 1" (the first maximum of a constant series).
+  const sensValues = timeline.map((d) => d.sensitivity);
+  const flatCurve = sensValues.every((v) => Math.abs(v - sensValues[0]) < 1e-9);
+  const cycleText = flatCurve
+    ? 'This regimen has no day-specific cold-sensitivity peak in the model; sensitivity stays flat across the cycle. The illustrative ANC low falls near day ' +
+      nadir.day +
+      ', when infection precautions matter most.'
+    : 'Cold sensitivity peaks near day ' +
+      peak.day +
+      '. The illustrative ANC low falls near day ' +
+      nadir.day +
+      ', when infection precautions matter most.';
   const cycleNote = 'Textbook pattern, not a lab result.';
 
-  // "Do this now" follows the highest-severity active state.
+  // "Do this now" follows the highest-severity active state from the shared
+  // resolver.
   let actionText = topAction;
   let secondaryText = '';
-  if (flags.urgent) {
-    actionText = flags.guidance;
+  if (urgent && resolved.source === 'current') {
+    actionText = resolved.guidance || flags.guidance;
     secondaryText = topAction;
-  } else if (urgentState.logUrgent && urgentState.latestEntry) {
-    const latest = urgentState.latestEntry;
+  } else if (urgent && resolved.source === 'log' && resolved.winningEntry) {
+    const latest = resolved.winningEntry;
     const tempText =
       latest.tempF === null || latest.tempF === undefined ? 'temperature not entered' : latest.tempF + ' F';
     actionText =
@@ -1226,6 +1367,9 @@ function applyChecklistMask(mask) {
 }
 
 function renderAll() {
+  if (renderBatchDepth > 0) {
+    return;
+  }
   const inputs = readInputs();
   state.inputs = inputs;
   for (const out of document.querySelectorAll('output[for]')) {
@@ -1234,9 +1378,12 @@ function renderAll() {
   renderThermal(inputs);
   renderNeutropenia(inputs);
   // Derive the active urgent state from current inputs AND the caregiver log
-  // (24-hour persistence) on every render, including page load.
-  state.urgentState = deriveUrgentState({
-    currentUrgent: Boolean(state.neutropenia.redFlags.urgent),
+  // with the single shared severity-first resolver (P0-1): all
+  // unacknowledged current and logged events resolve by severity tier first
+  // (emergency_911 > oncology_call > hypothermia_urgent > none), then
+  // recency. Every surface reuses this exact result.
+  state.urgentState = resolveActiveTriage({
+    current: state.neutropenia.redFlags,
     logEntries: state.log,
     acknowledgedAt: state.urgentAckAt
   });
@@ -1249,28 +1396,58 @@ function renderAll() {
   renderCycleTimeline();
   renderRiskStatus();
   renderTempHint(inputs);
+  renderSymptomLocalAlert(inputs);
   renderHandoff();
   renderQuickReference();
 }
 
 // The single polite live region. It is rewritten only when the concise
-// summary string actually changes (urgent triage state or thermal risk
-// band), so screen readers are never spammed on every keystroke.
+// summary string actually changes (urgent triage tier or thermal risk
+// band), so screen readers are never spammed on every keystroke. The message
+// is 100 percent tier-consistent (P1 #4): 911 flags always say call 911,
+// never "call your oncology care team".
 function renderRiskStatus() {
   const statusEl = $('#risk-status');
   if (!statusEl) {
     return;
   }
-  const urgent = Boolean(state.urgentState && state.urgentState.urgent);
+  const tier = state.urgentState ? state.urgentState.tier : TIER_NONE;
   const band = state.thermalRisk ? state.thermalRisk.band : '';
-  const newStatus = urgent
-    ? 'Urgent: call your oncology care team now'
-    : band
-      ? 'Risk level: ' + band
-      : '';
+  let newStatus = '';
+  if (tier === TIER_911) {
+    newStatus = 'Urgent: call 911 or your local emergency number now';
+  } else if (tier === TIER_ONCOLOGY) {
+    newStatus = 'Urgent: call your oncology care team now';
+  } else if (tier === TIER_HYPOTHERMIA) {
+    newStatus = 'Urgent: body temperature below 95 F (35 C), seek medical care now';
+  } else if (band) {
+    newStatus = 'Risk level: ' + band;
+  }
   if (statusEl.textContent !== newStatus) {
     statusEl.textContent = newStatus;
   }
+}
+
+// A visible local alert right beside the symptom checkboxes (P1 #4), so the
+// action sits next to the input that triggered it instead of only in a distant
+// banner. Mirrors the same resolver tier as the live status.
+function renderSymptomLocalAlert(inputs) {
+  const el = $('#symptom-local-alert');
+  if (!el) {
+    return;
+  }
+  const redFlags = state.neutropenia ? state.neutropenia.redFlags : null;
+  const tier = redFlags ? evaluationTier(redFlags) : TIER_NONE;
+  if (tier === TIER_NONE) {
+    el.textContent = '';
+    el.hidden = true;
+    return;
+  }
+  const banner = redFlags.banner || tierBanner(tier) || TRIAGE_BANNER;
+  const reasons = (redFlags.reasonLabels || []).join('; ');
+  el.textContent =
+    banner + (reasons ? '. Reasons: ' + reasons : '') + '. ' + (redFlags.guidance || '');
+  el.hidden = false;
 }
 
 // ---------- Caregiver log ----------
@@ -1317,16 +1494,51 @@ function updateLogTempHint() {
 function handleLogSubmit(event) {
   event.preventDefault();
   const parsed = parseTemperature(fieldValue('#log-temp'), fieldValue('#log-temp-unit'));
-  if (parsed.status === 'invalid') {
-    updateLogTempHint();
-    return;
-  }
-  const tempF = parsed.status === 'valid' ? parsed.tempF : null;
-  const tempC = parsed.status === 'valid' ? parsed.tempC : null;
   const symptom = fieldValue('#log-symptom') || 'None';
   const note = fieldValue('#log-note');
   const flags = symptomFlags(symptom);
-  const evaluation = evaluateRedFlags({ tempF, tempC, ...flags });
+  // P0-2: structured emergency symptoms are evaluated INDEPENDENTLY and
+  // IMMEDIATELY. An invalid or unit-mismatched temperature never returns
+  // early before chest pain, breathing difficulty, confusion, or bleeding
+  // are checked, and presenting urgent instructions is separate from saving
+  // a reading.
+  const tempF = parsed.status === 'valid' ? parsed.tempF : null;
+  const tempC = parsed.status === 'valid' ? parsed.tempC : null;
+  const evaluation = evaluateRedFlags({
+    tempF,
+    tempC,
+    tempInvalid: parsed.status === 'invalid',
+    ...flags
+  });
+  const tier = evaluationTier(evaluation);
+
+  // Present urgent instructions right away whenever the structured symptoms
+  // or a valid low temperature warrant them, even if the reading itself
+  // cannot be saved.
+  const triage = $('#log-triage');
+  if (triage) {
+    if (tier !== TIER_NONE) {
+      triage.hidden = false;
+      const reasons = (evaluation.reasonLabels || []).join('; ');
+      triage.innerHTML =
+        escapeHtml(evaluation.banner || tierBanner(tier) || TRIAGE_BANNER) +
+        '<span class="redflag-reasons">' +
+        (reasons ? 'Reasons: ' + escapeHtml(reasons) + '. ' : '') +
+        escapeHtml(evaluation.guidance) +
+        '</span>';
+    } else {
+      triage.hidden = true;
+      triage.innerHTML = '';
+    }
+  }
+
+  if (parsed.status === 'invalid') {
+    // The reading is an entry error, not a measurement: show the hint and
+    // do not save it. The urgent instructions above still stand.
+    updateLogTempHint();
+    return;
+  }
+
   const entry = {
     timestamp: new Date().toISOString(),
     tempF,
@@ -1334,25 +1546,23 @@ function handleLogSubmit(event) {
     symptom,
     note,
     triage: evaluation.urgent,
+    hypothermia: evaluation.hypothermia,
+    tier: evaluation.tier,
     banner: evaluation.banner,
-    reasonLabels: evaluation.reasonLabels
+    reasonLabels: evaluation.reasonLabels,
+    // Independent provenance (P1 #6): demo preset examples stay separate
+    // from personal observations in the log and in every export.
+    provenance: state.customMode ? 'user' : 'demo',
+    personaName: personaName()
   };
-  state.log = addEntry(state.log, entry);
-  const triage = $('#log-triage');
-  if (triage) {
-    if (evaluation.urgent) {
-      triage.hidden = false;
-      triage.innerHTML =
-        escapeHtml(evaluation.banner || TRIAGE_BANNER) +
-        '<span class="redflag-reasons">Reasons: ' +
-        escapeHtml(evaluation.reasonLabels.join('; ')) +
-        '. ' +
-        escapeHtml(evaluation.guidance) +
-        '</span>';
-    } else {
-      triage.hidden = true;
-      triage.innerHTML = '';
-    }
+  const result = addEntryWithStatus(state.log, entry);
+  state.log = result.entries;
+  if (!result.ok) {
+    showStorageWarning(
+      'Warning: browser storage rejected the write. This entry is kept for this session only and may disappear on reload.'
+    );
+  } else {
+    clearStorageWarning();
   }
   const noteInput = $('#log-note');
   if (noteInput) {
@@ -1373,6 +1583,8 @@ function currentExportState() {
   const demoData = isDemoData();
   return {
     generatedAt: new Date().toISOString(),
+    now: Date.now(),
+    acknowledgedAt: state.urgentAckAt,
     demoData,
     preset: preset
       ? { id: preset.id, name: preset.name, regimen: preset.regimen, demoData }
@@ -1483,15 +1695,22 @@ function handleVisitSummaryJson() {
 let printMode = 'clinic';
 
 // Compute the current ML escalation probability for the handoff, or null
-// when the score must stay hidden (urgent or unassessed temperature).
+// when the score must stay hidden (urgent, hypothermia guard, invalid or
+// unassessed temperature, or missing required planner inputs).
 function currentMlProbability(inputs) {
   if (!state.mlDemo || !state.neutropenia) {
     return null;
   }
   const redFlags = state.neutropenia.redFlags;
-  const logUrgent = Boolean(state.urgentState && state.urgentState.logUrgent);
-  if (redFlags.urgent || logUrgent || !redFlags.tempAssessed) {
+  const urgent = Boolean(state.urgentState && state.urgentState.urgent);
+  if (urgent || redFlags.hypothermia || redFlags.tempInvalid || !redFlags.tempAssessed) {
     return null;
+  }
+  const fieldStatus = readFieldStatus();
+  for (const key of ['tempF', 'windMph', 'cycleDay']) {
+    if (!fieldStatus[key].present) {
+      return null;
+    }
   }
   const t = inputs.thermal;
   const n = inputs.neutropenia;
@@ -1512,6 +1731,8 @@ function currentHandoffState() {
   const inputs = state.inputs || readInputs();
   return {
     generatedAt: new Date().toISOString(),
+    now: Date.now(),
+    acknowledgedAt: state.urgentAckAt,
     demoData: isDemoData(),
     redFlags: state.neutropenia ? state.neutropenia.redFlags : null,
     urgentState: state.urgentState,
@@ -1558,10 +1779,13 @@ function renderQuickReference() {
   // Update the language toggle button label and pressed state. The button
   // displays the label of the language it switches TO: "Ver en español"
   // while the card shows English, "View in English" while it shows Spanish.
+  // The button also declares the language of its own label (P2 language of
+  // parts).
   const toggle = $('#quick-ref-lang-toggle');
   if (toggle) {
     toggle.textContent = quickRefToggleLabel(model.lang);
     toggle.setAttribute('aria-pressed', model.lang === 'es' ? 'true' : 'false');
+    toggle.setAttribute('lang', model.lang === 'es' ? 'en' : 'es');
   }
 }
 
@@ -1673,6 +1897,7 @@ function currentPlan() {
     windMph: t.windMph,
     cycleDay: t.cycleDay,
     cycleCount: t.cycleCount,
+    cycleLength: inputs.neutropenia.cycleLength,
     exposureMinutes: t.exposureMinutes,
     contacts: t.contacts,
     checklistMask: state.checklistMask,
@@ -1734,6 +1959,7 @@ function applyCustomPlan(plan) {
   setFormValue('#input-wind', plan.windMph);
   setFormValue('#input-cycle-day', plan.cycleDay);
   setFormValue('#input-cycle-count', plan.cycleCount);
+  setFormValue('#input-cycle-length', plan.cycleLength || 21);
   setFormValue('#input-exposure', plan.exposureMinutes);
   setFormValue('#input-regimen', plan.regimen);
   setFormChecked('#contact-iced', plan.contacts.icedDrink);
@@ -1748,7 +1974,9 @@ function applyCustomPlan(plan) {
 
 // Read a #plan= hash on load. Returns true when a valid plan was applied.
 // Hostile or malformed payloads fall back silently to the default scenario
-// with zero console errors.
+// with zero console errors. ALL hash/preset state is applied inside one
+// batch before a single render (P1 #14), including on hashchange, so no
+// surface ever previews a stale half-applied handoff.
 function applyPlanFromHash() {
   const payload = extractPlanPayload(window.location.hash);
   if (payload === null) {
@@ -1759,17 +1987,19 @@ function applyPlanFromHash() {
     return false;
   }
   const plan = result.plan;
-  applyTheme(plan.theme);
-  savePreference(THEME_KEY, plan.theme);
-  applyLargeText(plan.largeText);
-  savePreference(LARGE_TEXT_KEY, plan.largeText ? 'on' : 'off');
-  if (plan.presetId) {
-    applyPreset(plan.presetId);
-    applyChecklistMask(plan.checklistMask);
-    applyTimelineCycle(plan.timelineCycle);
-  } else {
-    applyCustomPlan(plan);
-  }
+  batchRender(() => {
+    applyTheme(plan.theme);
+    savePreference(THEME_KEY, plan.theme);
+    applyLargeText(plan.largeText);
+    savePreference(LARGE_TEXT_KEY, plan.largeText ? 'on' : 'off');
+    if (plan.presetId) {
+      applyPreset(plan.presetId);
+      applyChecklistMask(plan.checklistMask);
+      applyTimelineCycle(plan.timelineCycle);
+    } else {
+      applyCustomPlan(plan);
+    }
+  });
   return true;
 }
 
@@ -1988,7 +2218,26 @@ function bindEvents() {
   const clearBtn = $('#log-clear');
   if (clearBtn) {
     clearBtn.addEventListener('click', () => {
-      state.log = clearLog();
+      // Deletion is confirmed first (P2): clearing removes active warnings
+      // too, so it must never happen silently.
+      if (state.log.length > 0) {
+        const ok = window.confirm(
+          'Clear the entire caregiver log? This deletes all ' + state.log.length +
+          ' entries, including any active warnings. This cannot be undone.'
+        );
+        if (!ok) {
+          return;
+        }
+      }
+      const result = clearLogWithStatus();
+      state.log = result.entries;
+      if (!result.ok) {
+        showStorageWarning(
+          'Warning: browser storage rejected the deletion. The cleared log may reappear on reload.'
+        );
+      } else {
+        clearStorageWarning();
+      }
       const triage = $('#log-triage');
       if (triage) {
         triage.hidden = true;
@@ -2051,6 +2300,25 @@ function bindEvents() {
   window.addEventListener('hashchange', () => {
     applyPlanFromHash();
   });
+  // Cross-tab synchronization (P1 #17): when another tab writes the log,
+  // merge by stable entry ID so two tabs never drop each other's rows (a 911
+  // event is never lost to a stale in-memory array).
+  window.addEventListener('storage', (event) => {
+    if (event.key !== STORAGE_KEY) {
+      return;
+    }
+    const report = loadLogWithReport();
+    state.log = mergeEntries(state.log, report.entries);
+    if (report.dropped > 0) {
+      showStorageWarning(
+        'Warning: ' + report.dropped + ' corrupt log ' +
+        (report.dropped === 1 ? 'row was' : 'rows were') +
+        ' skipped while reading browser storage. Valid entries were preserved.'
+      );
+    }
+    renderAll();
+    renderLog();
+  });
   const demoStart = $('#demo-start');
   if (demoStart) {
     demoStart.addEventListener('click', startDemo);
@@ -2080,7 +2348,18 @@ function init() {
   bindEvents();
   state.mlDemo = runDemo();
   renderMlMetrics();
-  state.log = loadLog();
+  // Validated load (P1 #23): corrupt rows such as [null] are skipped without
+  // crashing initialization, valid records are preserved, and recovery is
+  // explained to the caregiver.
+  const logReport = loadLogWithReport();
+  state.log = logReport.entries;
+  if (logReport.dropped > 0) {
+    showStorageWarning(
+      'Warning: ' + logReport.dropped + ' corrupt log ' +
+      (logReport.dropped === 1 ? 'row was' : 'rows were') +
+      ' skipped while reading browser storage. Valid entries were preserved.'
+    );
+  }
   state.urgentAckAt = loadPreference(URGENT_ACK_KEY);
   const savedChecklist = loadPreference(CHECKLIST_KEY);
   state.checklistMask = savedChecklist !== null ? Number(savedChecklist) || 0 : 0;

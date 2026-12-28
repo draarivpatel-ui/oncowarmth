@@ -105,7 +105,7 @@ test('escapeHtml handles null and numbers', () => {
 // ---------- CSV export ----------
 
 test('CSV header row is exact', () => {
-  assert.equal(CSV_HEADER, 'timestamp,oral_temp_f,symptom,note,triage_flag');
+  assert.equal(CSV_HEADER, 'timestamp,oral_temp_f,symptom,note,triage_flag,note_assessment,provenance');
 });
 
 test('CSV line 1 is the RFC-4180-quoted educational boundary comment', () => {
@@ -447,14 +447,16 @@ test('handoff HTML exports unread note rows as not assessed, never none', () => 
     { timestamp: '2027-01-04T11:00:00.000Z', tempF: 98.6, symptom: 'None', note: '', triage: false }
   ];
   const html = buildHandoffHtml(state);
-  const logTable = html.slice(html.indexOf('<th>Assessment</th>'));
+  const logTable = html.slice(html.indexOf('<th>Note assessment</th>'));
   const rows = logTable.split('<tr><td>').slice(1);
   assert.equal(rows.length, 3);
+  // Note assessment column (last cell) reads not assessed for unread rows.
   assert.ok(rows[0].includes('not assessed'));
   assert.ok(rows[1].includes('not assessed'));
   assert.ok(rows[2].includes('<td>none</td>'));
-  assert.ok(!rows[0].includes('<td>none</td>'));
-  assert.ok(!rows[1].includes('<td>none</td>'));
+  // The triage flag column is independent of the note (P1 #10).
+  assert.ok(rows[0].includes('<td>none</td><td>not assessed</td>'));
+  assert.ok(!rows[0].includes('<td>not assessed</td><td>not assessed</td>'));
 });
 
 test('handoff HTML stamps untouched persona exports as demo data', () => {
@@ -533,11 +535,19 @@ test('entryAssessment never returns none for unread rows', () => {
   assert.equal(entryAssessment({ symptom: 'None', note: '', triage: false }), 'none');
 });
 
-test('CSV exports unread rows as not assessed', () => {
-  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'Other', note: '', triage: false }]);
+test('CSV keeps triage flag and note assessment as separate fields', () => {
+  // P1 #10: adding a note NEVER overwrites a structured urgent flag.
+  const csv = buildCsv([
+    { timestamp: 't', tempF: 98.6, symptom: 'Chest pain or pressure', note: 'context', triage: true }
+  ]);
   const row = csv.trim().split('\n')[FIRST_DATA_ROW];
-  assert.ok(row.endsWith(',not assessed'));
-  assert.ok(!row.endsWith(',none'));
+  const cells = row.split(',');
+  // timestamp, temp, symptom, note, triage_flag, note_assessment, provenance
+  assert.equal(cells[4], 'URGENT');
+  assert.equal(cells[5], 'not assessed');
+  const unread = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'Other', note: '', triage: false }]);
+  const unreadRow = unread.trim().split('\n')[FIRST_DATA_ROW];
+  assert.ok(unreadRow.includes(',none,not assessed,'));
 });
 
 test('CSV demo stamp line appears only in demo mode', () => {

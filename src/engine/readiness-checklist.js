@@ -40,7 +40,7 @@ export const CHECKLIST_ZONES = [
       {
         id: 'kitchen_food',
         bit: 1,
-        label: 'Refrigerated or frozen food set out to warm toward room temperature before handling or eating',
+        label: 'Perishable food kept refrigerated until preparation, with insulated gloves or a cloth barrier for brief cold handling (ask your care team about safe food preparation)',
         hazards: ['refrigeratedItem'],
         oxaliplatinAcute: true
       }

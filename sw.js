@@ -1,9 +1,16 @@
 // OncoWarmth service worker. Scoped cache names use the "oncowarmth-" namespace;
-// active cache is "oncowarmth-v14-shell" and older "oncowarmth-*" caches are pruned on activate.
+// active cache is "oncowarmth-v15-shell" and older "oncowarmth-*" caches are pruned on activate.
 // The app shell is precached so the entire experience works offline after first load.
+//
+// v15 upgrade path (P1 #16): fetches are NETWORK-FIRST with a cache fallback,
+// so a returning v14 user picking up the new worker revalidates every shell
+// file against the network instead of being served the stale cache-first
+// shell forever. Offline reloads still resolve from the versioned
+// "oncowarmth-v15-shell" cache, and successful network responses refresh the
+// cache in the background.
 
 const CACHE_SCOPE = 'oncowarmth-';
-const CACHE_NAME = 'oncowarmth-v14-shell';
+const CACHE_NAME = 'oncowarmth-v15-shell';
 
 const APP_SHELL = [
   './',
@@ -62,26 +69,28 @@ self.addEventListener('fetch', (event) => {
   }
   event.respondWith(
     caches.open(CACHE_NAME).then((cache) =>
-      cache.match(event.request, { ignoreSearch: true }).then((cached) => {
-        if (cached) {
-          return cached;
-        }
-        return fetch(event.request)
-          .then((response) => {
-            if (response && response.ok) {
-              cache.put(event.request, response.clone());
+      // Network first: try the network so upgraded shell files are picked up
+      // immediately, then fall back to the versioned cache when offline.
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.ok) {
+            cache.put(event.request, response.clone());
+          }
+          return response;
+        })
+        .catch(() =>
+          cache.match(event.request, { ignoreSearch: true }).then((cached) => {
+            if (cached) {
+              return cached;
             }
-            return response;
-          })
-          .catch(() => {
             // Only navigations fall back to the app shell; a failed subresource
             // request must not receive HTML with the wrong MIME type.
             if (event.request.mode === 'navigate') {
               return cache.match('./index.html');
             }
             return Response.error();
-          });
-      })
+          })
+        )
     )
   );
 });

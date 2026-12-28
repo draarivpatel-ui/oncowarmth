@@ -279,13 +279,17 @@ test('buildCycleTimelineModel handles empty config gracefully', () => {
 
 // ---------- SVG builder ----------
 
-test('SVG builder produces valid SVG with the disclaimer stamped', () => {
+test('SVG builder produces valid SVG with the disclaimer stamped and a wrapping HTML legend', () => {
   const model = buildCycleTimelineModel({ activeCycle: 3, regimen: 'oxaliplatin', demoData: false });
   const svg = buildCycleTimelineSvg(model, { width: 680, fontSize: 12 });
   assert.ok(svg.startsWith('<svg'));
-  assert.ok(svg.endsWith('</svg>'));
+  assert.ok(svg.includes('</svg>'));
   assert.ok(svg.includes('role="img"'));
   assert.ok(svg.includes(CURVE_DISCLAIMER));
+  // P1 #19: the legend is wrapping HTML outside the SVG, and the rotated
+  // axis label emits its transform.
+  assert.ok(svg.includes('chart-legend'));
+  assert.ok(svg.includes('rotate(-90'));
 });
 
 test('SVG builder includes the DEMO DATA stamp only for demo data', () => {

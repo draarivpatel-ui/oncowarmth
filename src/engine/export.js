@@ -9,7 +9,7 @@
 // an urgent entry. Rows the app cannot read (Other symptom or any free-text
 // note) export as "not assessed", never "none".
 
-import { TRIAGE_BANNER } from './neutropenia.js';
+import { TRIAGE_BANNER, resolveActiveTriage } from './neutropenia.js';
 import { PIPELINE_NOTICE } from './ml-triage.js';
 
 export const BOUNDARY_STATEMENT =
@@ -48,7 +48,7 @@ export function formatLocalTime(timestamp) {
 // formula trigger (=, +, -, @) or a tab/CR/LF that spreadsheet apps strip before
 // parsing. Numeric JavaScript values bypass this check entirely so genuine
 // numbers (including negative deltas and temperatures) stay numeric.
-const CSV_FORMULA_TRIGGER = /^[\t\r\n ]*[=+\-@\t\r]/;
+const CSV_FORMULA_TRIGGER = /^[\t\r\n ]*[=+\-@\t\r\n]/;
 
 function csvEscape(value) {
   if (typeof value === 'number') {
@@ -64,7 +64,7 @@ function csvEscape(value) {
   return s;
 }
 
-export const CSV_HEADER = 'timestamp,oral_temp_f,symptom,note,triage_flag';
+export const CSV_HEADER = 'timestamp,oral_temp_f,symptom,note,triage_flag,note_assessment,provenance';
 
 // Rows the app cannot read: the Other symptom or any non-empty free-text
 // note. These export as "not assessed" so a handoff never implies the note
@@ -77,6 +77,35 @@ export function entryHasUnreadNote(entry) {
     return true;
   }
   return typeof entry.note === 'string' && entry.note.trim() !== '';
+}
+
+// The structured triage flag, completely independent of any note content
+// (P1 #10). Adding a note NEVER overwrites an urgent flag with
+// "not assessed": urgency and note assessment are separate fields.
+export function entryTriageFlag(entry) {
+  if (!entry) {
+    return 'none';
+  }
+  if (entry.triage) {
+    return 'URGENT';
+  }
+  if (entry.hypothermia) {
+    return 'HYPOTHERMIA';
+  }
+  return 'none';
+}
+
+// The note-assessment field, independent of the triage flag (P1 #10).
+export function entryNoteAssessment(entry) {
+  return entryHasUnreadNote(entry) ? 'not assessed' : 'none';
+}
+
+// Provenance tag separating demo preset examples from personal observations
+// (P1 #6). Entries saved before v15 carry no tag and read "unknown".
+export function entryProvenance(entry) {
+  return entry && typeof entry.provenance === 'string' && entry.provenance !== ''
+    ? entry.provenance
+    : 'unknown';
 }
 
 export function entryAssessment(entry) {
@@ -123,7 +152,9 @@ export function triageSummaryText(logEntries) {
 
 // CSV symptom/timeline log. Line 1 is the educational boundary statement,
 // RFC-4180 quoted so its commas never split columns. Line 2 carries the
-// triage summary so the CSV never contradicts the log.
+// triage summary so the CSV never contradicts the log. Urgency
+// (triage_flag) and note assessment (note_assessment) are separate columns
+// so a note can never erase a structured urgent flag.
 export function buildCsv(entries, options = {}) {
   const list = entries || [];
   const lines = [csvEscape('# ' + BOUNDARY_STATEMENT)];
@@ -134,7 +165,15 @@ export function buildCsv(entries, options = {}) {
   lines.push(CSV_HEADER);
   for (const entry of list) {
     lines.push(
-      [entry.timestamp, entry.tempF, entry.symptom, entry.note, entryAssessment(entry)]
+      [
+        entry.timestamp,
+        entry.tempF,
+        entry.symptom,
+        entry.note,
+        entryTriageFlag(entry),
+        entryNoteAssessment(entry),
+        entryProvenance(entry)
+      ]
         .map(csvEscape)
         .join(',')
     );
@@ -241,6 +280,9 @@ export function buildJsonReport(state) {
       symptom: entry.symptom ?? null,
       note: entry.note ?? null,
       triage: Boolean(entry.triage),
+      triageFlag: entryTriageFlag(entry),
+      noteAssessment: entryNoteAssessment(entry),
+      provenance: entryProvenance(entry),
       assessment: entryAssessment(entry)
     }))
   };
@@ -259,42 +301,86 @@ export function buildHandoffHtml(state) {
   };
   const exposure = (state.neutropenia && state.neutropenia.exposureIndex) || {};
   const logEntries = state.logEntries || [];
-  const loggedUrgent = loggedUrgentEntries(logEntries);
-  const currentUrgent = Boolean(redFlags.urgent);
+  // Recalculate the active triage state at print time (P1 #9): active
+  // (unacknowledged, inside 24h), acknowledged, and historical (>24h)
+  // events are separated on every view, and the single shared resolver
+  // decides the top instruction by severity first, then recency (P0-1).
+  const now = Number.isFinite(state.now)
+    ? state.now
+    : Date.parse(state.generatedAt) || Date.now();
+  const resolved = resolveActiveTriage(
+    {
+      current: redFlags && (redFlags.urgent || redFlags.hypothermia) ? redFlags : null,
+      logEntries,
+      acknowledgedAt: typeof state.acknowledgedAt === 'string' ? state.acknowledgedAt : null
+    },
+    now
+  );
+  const activeEvents = resolved.activeEntries;
+  const acknowledgedEvents = resolved.acknowledgedEntries;
+  const historicalEvents = resolved.historicalEntries;
   const tempAssessed = Boolean(redFlags.tempAssessed);
-  // "No urgent red flags" is allowed only when current inputs AND the log
-  // are both clear AND a valid temperature was entered.
-  const allClear = !currentUrgent && loggedUrgent.length === 0 && tempAssessed;
 
-  // URGENT box at the very top whenever the log holds an urgent entry.
+  const describeEntry = (entry) => {
+    const tempText =
+      entry.tempF === null || entry.tempF === undefined ? 'temperature not entered' : entry.tempF + ' F';
+    return (
+      '<li>' +
+      escapeHtml(formatLocalTime(entry.timestamp)) +
+      ' - ' +
+      escapeHtml(tempText) +
+      ' - ' +
+      escapeHtml(entry.symptom || 'symptom not recorded') +
+      (entryHasUnreadNote(entry) ? ' - note not read by this app' : '') +
+      '</li>'
+    );
+  };
+
+  // URGENT box at the very top whenever an ACTIVE safety event exists,
+  // led by the single resolver's severity-first winner.
   let urgentBox = '';
-  if (loggedUrgent.length > 0) {
-    const items = loggedUrgent
-      .map((entry) => {
-        const tempText =
-          entry.tempF === null || entry.tempF === undefined ? 'temperature not entered' : entry.tempF + ' F';
-        return (
-          '<li>' +
-          escapeHtml(formatLocalTime(entry.timestamp)) +
-          ' - ' +
-          escapeHtml(tempText) +
-          ' - ' +
-          escapeHtml(entry.symptom || 'symptom not recorded') +
-          (entryHasUnreadNote(entry) ? ' - note not read by this app' : '') +
-          '</li>'
-        );
-      })
-      .join('');
-    const latest = loggedUrgent[loggedUrgent.length - 1];
-    const banner = latest.banner || TRIAGE_BANNER;
+  if (resolved.urgent) {
+    const items = activeEvents.map(describeEntry).join('');
+    const banner = resolved.banner || TRIAGE_BANNER;
+    const heading =
+      activeEvents.length > 0
+        ? 'URGENT logged red flags (' + activeEvents.length + ' active):'
+        : 'URGENT current red flags:';
     urgentBox =
-      '<div class="urgent"><p><strong>URGENT logged red flags (' +
-      loggedUrgent.length +
-      '):</strong> ' +
+      '<div class="urgent"><p><strong>' +
+      escapeHtml(heading) +
+      '</strong> ' +
       escapeHtml(banner) +
-      ' and share this handoff.</p><ul>' +
-      items +
-      '</ul></div>';
+      ' and share this handoff.</p>' +
+      (resolved.source === 'current'
+        ? '<p>Current inputs: ' + escapeHtml((resolved.reasons || []).join('; ')) + '. ' + escapeHtml(resolved.guidance || '') + '</p>'
+        : '') +
+      (items ? '<ul>' + items + '</ul>' : '') +
+      '</div>';
+  }
+
+  // Acknowledged and historical events are listed for reference with explicit
+  // labels, never as current call instructions (P1 #9).
+  let statusBox = '';
+  if (acknowledgedEvents.length > 0) {
+    statusBox +=
+      '<p><strong>Acknowledged (care team already contacted):</strong> ' +
+      acknowledgedEvents.length +
+      ' ' +
+      (acknowledgedEvents.length === 1 ? 'entry' : 'entries') +
+      '.</p><ul>' +
+      acknowledgedEvents.map(describeEntry).join('') +
+      '</ul>';
+  }
+  if (historicalEvents.length > 0) {
+    statusBox +=
+      '<p><strong>Historical urgent entries (older than 24 hours, no current call instruction):</strong> ' +
+      historicalEvents.length +
+      ' ' +
+      (historicalEvents.length === 1 ? 'entry' : 'entries') +
+      '.</p><ul>' +
+      historicalEvents.map(describeEntry).join('') +
+      '</ul>';
   }
 
   const demoStamp = state.demoData
@@ -313,7 +399,9 @@ export function buildHandoffHtml(state) {
         '</td><td>' +
         escapeHtml(entry.note) +
         '</td><td>' +
-        escapeHtml(entryAssessment(entry)) +
+        escapeHtml(entryTriageFlag(entry)) +
+        '</td><td>' +
+        escapeHtml(entryNoteAssessment(entry)) +
         '</td></tr>'
     )
     .join('');
@@ -335,24 +423,34 @@ export function buildHandoffHtml(state) {
   const actionItems = (thermal.actions || []).map((a) => '<li>' + escapeHtml(a) + '</li>').join('');
 
   let redFlagParagraph;
-  if (currentUrgent) {
+  if (resolved.urgent && resolved.source === 'current') {
     redFlagParagraph =
       '<p class="urgent">' +
-      escapeHtml(redFlags.banner || TRIAGE_BANNER) +
+      escapeHtml(resolved.banner || TRIAGE_BANNER) +
       '<br>Reasons: ' +
-      escapeHtml((redFlags.reasonLabels || []).join('; ')) +
+      escapeHtml((resolved.reasons || []).join('; ')) +
       '<br>' +
-      escapeHtml(redFlags.guidance || '') +
+      escapeHtml(resolved.guidance || '') +
       '</p>';
-  } else if (loggedUrgent.length > 0) {
+  } else if (resolved.urgent) {
     redFlagParagraph =
       '<p><strong>Urgent log entries exist.</strong> See the urgent box at the top of this handoff. ' +
-      escapeHtml(redFlags.guidance || '') +
+      escapeHtml(resolved.guidance || redFlags.guidance || '') +
       '</p>';
   } else if (!tempAssessed) {
     redFlagParagraph = '<p>' + escapeHtml(redFlags.guidance || '') + '</p>';
   } else {
     redFlagParagraph = '<p>No urgent red flags from the entered values or the caregiver log.</p>';
+    if (acknowledgedEvents.length > 0 || historicalEvents.length > 0) {
+      redFlagParagraph +=
+        '<p>For reference only: ' +
+        acknowledgedEvents.length +
+        ' acknowledged and ' +
+        historicalEvents.length +
+        ' historical urgent ' +
+        (acknowledgedEvents.length + historicalEvents.length === 1 ? 'entry is' : 'entries are') +
+        ' listed below. They carry no current call instruction.</p>';
+    }
   }
 
   return [
@@ -373,6 +471,7 @@ export function buildHandoffHtml(state) {
     '<body>',
     '<h1>OncoWarmth Oncology Clinic Handoff Summary</h1>',
     urgentBox,
+    statusBox,
     demoStamp,
     '<p class="boundary"><strong>Educational boundary:</strong> ' + escapeHtml(BOUNDARY_STATEMENT) + '</p>',
     '<h2>Scenario</h2>',
@@ -398,7 +497,7 @@ export function buildHandoffHtml(state) {
     redFlagParagraph,
     '<h2>Caregiver Symptom and Oral Temperature Log</h2>',
     '<p>' + escapeHtml(triageSummaryText(logEntries)) + '</p>',
-    '<table><tr><th>Time</th><th>Temp F</th><th>Symptom</th><th>Note</th><th>Assessment</th></tr>' +
+    '<table><tr><th>Time</th><th>Temp F</th><th>Symptom</th><th>Note</th><th>Triage flag</th><th>Note assessment</th></tr>' +
       logRows +
       '</table>',
     '<h2>Machine Learning Demo Note</h2>',

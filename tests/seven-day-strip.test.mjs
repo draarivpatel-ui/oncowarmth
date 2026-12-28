@@ -142,7 +142,7 @@ test('the caption repeats the demo-data stamp for preset data', () => {
   assert.ok(!customCaption.includes(DEMO_DATA_STAMP));
 });
 
-// ---------- Log alignment by recency ----------
+// ---------- Log alignment by actual local date (P1 #8) ----------
 
 test('symptomSeverity maps entries to none, noted, and urgent tiers', () => {
   assert.equal(symptomSeverity(null), 0);
@@ -151,21 +151,45 @@ test('symptomSeverity maps entries to none, noted, and urgent tiers', () => {
   assert.equal(symptomSeverity({ symptom: 'Chills', triage: true }), 2);
 });
 
-test('the most recent log entry aligns to the current cycle day column', () => {
-  const logEntries = [
-    { timestamp: '2027-01-02T09:00:00.000Z', tempF: 98.6, symptom: 'Chills', note: '', triage: false },
-    { timestamp: '2027-01-04T09:00:00.000Z', tempF: 101.2, symptom: 'Vomiting', note: '', triage: true }
+test('log entries group by actual local date, highest severity kept per day', () => {
+  // Three same-minute rows must never be relabeled as days 1, 2, and 3.
+  // Timestamps are constructed relative to now so the test is robust across
+  // local timezones.
+  const now = Date.parse('2027-01-04T12:00:00.000Z');
+  const mk = (minutesAgo) => new Date(now - minutesAgo * 60000).toISOString();
+  const sameMinute = [
+    { timestamp: mk(3), tempF: 98.6, symptom: 'Chills', note: '', triage: false },
+    { timestamp: mk(2), tempF: 101.2, symptom: 'Vomiting', note: '', triage: true },
+    { timestamp: mk(1), tempF: 98.6, symptom: 'None', note: '', triage: false }
   ];
-  const model = buildSevenDayModel(baseConfig({ cycleDay: 6, cycleLength: 21, logEntries }));
+  const model = buildSevenDayModel(baseConfig({ cycleDay: 6, cycleLength: 21, logEntries: sameMinute, now }));
   const today = model.days.find((d) => d.isToday);
   assert.equal(today.hasLog, true);
-  assert.equal(today.symptom, 'Vomiting');
+  assert.equal(today.readingCount, 3);
+  // Highest severity retained: the urgent Vomiting entry wins.
   assert.equal(today.severity, 2);
-  // The older entry sits one column to the left.
+  assert.equal(today.symptom, 'Vomiting');
+  // No other column received a same-minute row.
+  const others = model.days.filter((d) => !d.isToday && d.hasLog);
+  assert.equal(others.length, 0);
+});
+
+test('an entry on a previous local date lands on that date column, not today', () => {
+  const now = Date.parse('2027-01-04T12:00:00.000Z');
+  const twoDaysAgo = Date.parse('2027-01-02T12:00:00.000Z');
+  const logEntries = [
+    { timestamp: new Date(twoDaysAgo).toISOString(), tempF: 98.6, symptom: 'Chills', note: '', triage: false },
+    { timestamp: new Date(now).toISOString(), tempF: 101.2, symptom: 'Vomiting', note: '', triage: true }
+  ];
+  const model = buildSevenDayModel(baseConfig({ cycleDay: 6, cycleLength: 21, logEntries, now }));
+  const today = model.days.find((d) => d.isToday);
+  assert.equal(today.symptom, 'Vomiting');
   const idx = model.days.indexOf(today);
-  const older = model.days[idx - 1];
+  // The entry from two local days earlier sits two columns to the left.
+  const older = model.days[idx - 2];
   assert.equal(older.symptom, 'Chills');
   assert.equal(older.severity, 1);
+  assert.equal(older.readingCount, 1);
 });
 
 test('log entries older than 7 days are not plotted', () => {

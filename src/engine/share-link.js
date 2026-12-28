@@ -10,14 +10,15 @@
 // free-text notes, caregiver log entries, ML scores, or any other private
 // health information.
 //
-// Wire format: #plan=3.<pairs> where <pairs> is key=value&key=value with
-// encodeURIComponent-escaped values. Schema version 3 (adds the active
-// timeline cycle key "y"; version 2 payloads decode with a default cycle
-// derived from cycleCount; version 1 payloads decode with a default
-// checklist mask of 0 and a default cycle). Decoding is strict: any
-// malformed, hostile, duplicated, out-of-range, or wrong-typed payload
-// returns { ok: false } and never throws, so the app falls back to the
-// default scenario with zero console errors.
+// Wire format: #plan=4.<pairs> where <pairs> is key=value&key=value with
+// encodeURIComponent-escaped values. Schema version 4 (adds the cycle length
+// key "cl" on the custom branch so 7/14/21/28-day lengths survive sharing;
+// version 3 added the active timeline cycle key "y"; version 2 payloads
+// decode with a default cycle derived from cycleCount; version 1 payloads
+// decode with a default checklist mask of 0 and a default cycle). Decoding
+// is strict: any malformed, hostile, duplicated, out-of-range, or
+// wrong-typed payload returns { ok: false } and never throws, so the app
+// falls back to the default scenario with zero console errors.
 //
 // EDUCATIONAL ONLY. OncoWarmth is not a medical device and never replaces
 // an oncology care team.
@@ -28,13 +29,18 @@ import { CHECKLIST_MAX_MASK } from './readiness-checklist.js';
 import { clampCycle, CYCLE_MIN, CYCLE_MAX } from './cycle-timeline.js';
 
 export const PLAN_HASH_PREFIX = '#plan=';
-export const PLAN_SCHEMA_VERSION = '3';
-export const PLAN_MAX_PAYLOAD = 300;
+export const PLAN_SCHEMA_VERSION = '4';
+export const PLAN_MAX_PAYLOAD = 320;
 
-// Schema versions that decodePlan accepts. Version 3 is current; versions 1
-// and 2 are accepted for backwards compatibility with previously shared
-// links and fill missing keys with safe defaults.
-const ACCEPTED_SCHEMA_VERSIONS = ['1', '2', '3'];
+// Schema versions that decodePlan accepts. Version 4 is current (adds the
+// cycle length key "cl" so a shared weekly custom plan no longer silently
+// becomes a 21-day plan); versions 1, 2, and 3 are accepted for backwards
+// compatibility with previously shared links and fill missing keys with safe
+// defaults.
+const ACCEPTED_SCHEMA_VERSIONS = ['1', '2', '3', '4'];
+
+// Cycle lengths preserved in the plan link (P1 #18).
+export const PLAN_CYCLE_LENGTHS = [7, 14, 21, 28];
 
 export const PLAN_LINK_NOTE =
   'Plan links contain only non-identifying scenario settings (regimen or preset, weather, cycle day, and view preferences). They never contain names, notes, log entries, or any private patient information.';
@@ -52,6 +58,12 @@ const LIMITS = {
   exposureMinutes: { min: 0, max: 600, integer: false, fallback: 30 },
   timelineCycle: { min: CYCLE_MIN, max: CYCLE_MAX, integer: true, fallback: 1 }
 };
+
+// Normalize a cycle length into the supported set, falling back to 21.
+function normalizeCycleLength(value) {
+  const n = Number(value);
+  return PLAN_CYCLE_LENGTHS.includes(n) ? n : 21;
+}
 
 const CONTACT_BITS = ['icedDrink', 'refrigeratedItem', 'bareMetal', 'coldAirInhalation'];
 
@@ -91,9 +103,11 @@ export function bitmaskToContacts(mask) {
 // Encode a normalized plan into the payload string that follows "#plan=".
 // plan: { presetId, regimen, tempF, windMph, cycleDay, cycleCount,
 //         exposureMinutes, contacts, checklistMask, timelineCycle,
-//         largeText, theme }
+//         cycleLength, largeText, theme }
 // Numeric fields are sanitized into their valid ranges first, so encodePlan
 // always emits a payload that decodePlan accepts (round-trip guarantee).
+// Schema v4 adds the cycle length key "cl" on the custom branch so the
+// selected 7/14/21/28-day length survives the share (P1 #18).
 export function encodePlan(plan) {
   const source = plan || {};
   const preset = source.presetId ? getPreset(source.presetId) : null;
@@ -113,6 +127,7 @@ export function encodePlan(plan) {
     pairs.push(['n', String(clampToLimit(source.cycleCount, LIMITS.cycleCount))]);
     pairs.push(['e', formatNumber(clampToLimit(source.exposureMinutes, LIMITS.exposureMinutes))]);
     pairs.push(['k', String(contactsToBitmask(source.contacts))]);
+    pairs.push(['cl', String(normalizeCycleLength(source.cycleLength))]);
   }
   pairs.push(['c', String(checklistMask)]);
   pairs.push(['y', String(timelineCycle)]);
@@ -126,11 +141,16 @@ export function buildPlanHash(plan) {
   return PLAN_HASH_PREFIX + encodePlan(plan);
 }
 
-// Build a full shareable URL for a plan against a base URL (no hash).
+// Build a full shareable URL for a plan against a base URL. Any existing
+// hash AND any unrelated query parameters are stripped (P1 #12): the
+// fragment allowlist cannot protect the query part of the URL, so a plan
+// link never carries over tracking or audit parameters from the page URL.
 export function buildPlanUrl(plan, baseUrl) {
   const base = typeof baseUrl === 'string' ? baseUrl : '';
   const hashIndex = base.indexOf('#');
-  const clean = hashIndex === -1 ? base : base.slice(0, hashIndex);
+  const withoutHash = hashIndex === -1 ? base : base.slice(0, hashIndex);
+  const queryIndex = withoutHash.indexOf('?');
+  const clean = queryIndex === -1 ? withoutHash : withoutHash.slice(0, queryIndex);
   return clean + buildPlanHash(plan);
 }
 
@@ -198,10 +218,13 @@ function parsePairs(body) {
 // Strictly decode a plan payload. Never throws. Returns
 // { ok: true, plan } or { ok: false }.
 //
-// Accepts schema versions 1, 2, and 3. Version 3 carries the timeline cycle
-// key "y". Version 2 payloads (no "y") decode with a default timeline cycle
-// derived from cycleCount clamped to 1..12. Version 1 payloads (no "c" and
-// no "y") decode with checklistMask 0 and the same default cycle.
+// Accepts schema versions 1, 2, 3, and 4. Version 4 carries the timeline
+// cycle key "y" and, on the custom branch, the cycle length key "cl".
+// Version 3 carries "y" but no "cl". Version 2 payloads (no "y") decode
+// with a default timeline cycle derived from cycleCount clamped to 1..12.
+// Version 1 payloads (no "c" and no "y") decode with checklistMask 0 and
+// the same default cycle. Custom payloads before v4 decode with the default
+// 21-day cycle length.
 export function decodePlan(payload) {
   try {
     if (typeof payload !== 'string' || payload.length === 0 || payload.length > PLAN_MAX_PAYLOAD) {
@@ -252,10 +275,10 @@ export function decodePlan(payload) {
       return fail();
     }
 
-    // Timeline cycle: required in v3, optional in v1/v2 (defaults derived
+    // Timeline cycle: required in v3 and v4, optional in v1/v2 (defaults derived
     // from cycleCount clamped to 1..12).
     let timelineCycle = 1;
-    if (version === '3') {
+    if (version === '3' || version === '4') {
       const yRaw = map.get('y');
       if (typeof yRaw !== 'string' || !RE_INTEGER.test(yRaw)) {
         return fail();
@@ -270,18 +293,40 @@ export function decodePlan(payload) {
       return fail();
     }
 
+    // Cycle length: carried on the v4 custom branch only (the preset branch
+    // derives it from the curated preset). Forbidden before v4. Presence is
+    // enforced by the per-branch key-count checks below.
+    let cycleLength = 21;
+    if (version === '4') {
+      if (map.has('cl')) {
+        const clRaw = map.get('cl');
+        if (typeof clRaw !== 'string' || !RE_INTEGER.test(clRaw)) {
+          return fail();
+        }
+        const cl = Number(clRaw);
+        if (!PLAN_CYCLE_LENGTHS.includes(cl)) {
+          return fail();
+        }
+        cycleLength = cl;
+      }
+    } else if (map.has('cl')) {
+      // v1/v2/v3 payloads must not carry the v4-only cycle length key.
+      return fail();
+    }
+
     if (preset) {
-      // Preset branch: v3 carries { p, c, y, l, h }; v2 carries { p, c, l, h };
-      // v1 carries { p, l, h }. Scenario values come from the curated preset
-      // so the demo-data stamp is preserved on load.
-      const expectedSize = version === '3' ? 5 : version === '2' ? 4 : 3;
+      // Preset branch: v4 carries { p, c, y, l, h } (cycle length comes from
+      // the curated preset); v3 carries { p, c, y, l, h }; v2 carries
+      // { p, c, l, h }; v1 carries { p, l, h }. Scenario values come from the
+      // curated preset so the demo-data stamp is preserved on load.
+      const expectedSize = version === '4' || version === '3' ? 5 : version === '2' ? 4 : 3;
       if (map.size !== expectedSize) {
         return fail();
       }
       const t = preset.thermal;
       // Default timeline cycle for v1/v2 preset links: derive from the
       // preset's own cycleCount clamped to 1..12.
-      if (version !== '3') {
+      if (version !== '3' && version !== '4') {
         timelineCycle = clampCycle(t.cycleCount);
       }
       return {
@@ -293,6 +338,7 @@ export function decodePlan(payload) {
           windMph: t.windMph,
           cycleDay: t.cycleDay,
           cycleCount: t.cycleCount,
+          cycleLength: normalizeCycleLength(preset.neutropenia.cycleLength),
           exposureMinutes: t.exposureMinutes,
           contacts: {
             icedDrink: Boolean(t.contacts.icedDrink),
@@ -308,10 +354,12 @@ export function decodePlan(payload) {
       };
     }
 
-    // Custom branch: v3 carries { p, r, t, w, d, n, e, k, c, y, l, h } (12);
+    // Custom branch: v4 carries { p, r, t, w, d, n, e, k, cl, c, y, l, h }
+    // (13); v3 carries { p, r, t, w, d, n, e, k, c, y, l, h } (12);
     // v2 carries { p, r, t, w, d, n, e, k, c, l, h } (11);
     // v1 carries { p, r, t, w, d, n, e, k, l, h } (10).
-    const expectedSize = version === '3' ? 12 : version === '2' ? 11 : 10;
+    const expectedSize =
+      version === '4' ? 13 : version === '3' ? 12 : version === '2' ? 11 : 10;
     if (map.size !== expectedSize) {
       return fail();
     }
@@ -343,7 +391,7 @@ export function decodePlan(payload) {
     }
 
     // Default timeline cycle for v1/v2 custom links: derive from cycleCount.
-    if (version !== '3') {
+    if (version !== '3' && version !== '4') {
       timelineCycle = clampCycle(cycleCount);
     }
 
@@ -356,6 +404,7 @@ export function decodePlan(payload) {
         windMph,
         cycleDay,
         cycleCount,
+        cycleLength,
         exposureMinutes,
         contacts: bitmaskToContacts(k),
         checklistMask: c,

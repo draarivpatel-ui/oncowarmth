@@ -40,6 +40,17 @@ export const TRAINING_LIMITS_NOTICE =
   'Training limits: the synthetic cohort varies ANC independently of cycle day, and oral temperature spans only 97.8 to 100.8 F, so the model learns nothing about real ANC-vs-cycle-day relationships or temperatures outside that range.';
 export const ML_HIDDEN_NOTICE = 'Model output hidden: red flags always override this demo.';
 export const ML_TEMP_MISSING_NOTICE = 'Model output hidden: temperature not entered, fever not assessed.';
+export const ML_TEMP_INVALID_NOTICE =
+  'Model output hidden: temperature entry invalid (outside the valid range), fever not assessed. This is different from a temperature that was never entered.';
+export const ML_HYPOTHERMIA_NOTICE =
+  'Model output hidden: body temperature below 95 F (35 C) needs urgent medical attention, not a percentage.';
+export const ML_INPUT_MISSING_NOTICE =
+  'Model output hidden: enter a valid air temperature, wind speed, and cycle day so the estimate uses real inputs instead of silent defaults.';
+// Concise synthetic-model limitations that must travel with any displayed
+// percentage (P1 #15): no outcome, no horizon, seeded fake data, and the
+// ignored symptoms are stated next to the number.
+export const ML_CONTEXT_NOTICE =
+  'Synthetic demo model trained on seeded fake data; no real outcome or time horizon is defined; it ignores breathing, confusion, vomiting, chest pain, and bleeding. Red flags always override it.';
 export const ML_IGNORED_NOTICE =
   'This model ignores breathing, confusion, vomiting, chest pain, and bleeding. Red flags always override it.';
 
@@ -57,11 +68,24 @@ export function formatProbability(p) {
 }
 
 // Scenario risk display decision. Red flags always hide the numeric score,
-// and an unassessed temperature hides it too, so the model never contradicts
-// the triage banner or implies a fever was ruled out.
-export function scenarioRiskText({ probability, urgent = false, tempAssessed = true } = {}) {
+// the hypothermia guard hides it, an invalid entry is distinguished from an
+// omitted one, and an unassessed temperature hides it too, so the model never
+// contradicts the triage banner or implies a fever was ruled out.
+export function scenarioRiskText({
+  probability,
+  urgent = false,
+  tempAssessed = true,
+  tempInvalid = false,
+  hypothermia = false
+} = {}) {
   if (urgent) {
     return { hidden: true, text: ML_HIDDEN_NOTICE };
+  }
+  if (hypothermia) {
+    return { hidden: true, text: ML_HYPOTHERMIA_NOTICE };
+  }
+  if (tempInvalid) {
+    return { hidden: true, text: ML_TEMP_INVALID_NOTICE };
   }
   if (!tempAssessed) {
     return { hidden: true, text: ML_TEMP_MISSING_NOTICE };

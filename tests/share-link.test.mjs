@@ -30,6 +30,7 @@ function customPlan(overrides = {}) {
       windMph: 15,
       cycleDay: 3,
       cycleCount: 4,
+      cycleLength: 21,
       exposureMinutes: 45,
       contacts: { icedDrink: true, refrigeratedItem: false, bareMetal: true, coldAirInhalation: true },
       checklistMask: 0,
@@ -54,12 +55,31 @@ test('custom plan round-trips exactly through encode then decode', () => {
   assert.equal(result.plan.windMph, 12.5);
   assert.equal(result.plan.cycleDay, 3);
   assert.equal(result.plan.cycleCount, 4);
+  assert.equal(result.plan.cycleLength, 21);
   assert.equal(result.plan.exposureMinutes, 45);
   assert.deepEqual(result.plan.contacts, plan.contacts);
   assert.equal(result.plan.checklistMask, 85);
   assert.equal(result.plan.timelineCycle, 7);
   assert.equal(result.plan.largeText, false);
   assert.equal(result.plan.theme, 'light');
+});
+
+test('the selected cycle length (7/14/21/28) survives the share link (P1 #18)', () => {
+  for (const cycleLength of [7, 14, 21, 28]) {
+    const plan = customPlan({ cycleLength, regimen: 'taxane', cycleDay: 5, cycleCount: 6 });
+    const result = decodePlan(encodePlan(plan));
+    assert.equal(result.ok, true, 'cycle length ' + cycleLength + ' should round-trip');
+    assert.equal(result.plan.cycleLength, cycleLength);
+  }
+});
+
+test('a weekly custom plan no longer silently becomes a 21-day plan', () => {
+  const plan = customPlan({ cycleLength: 7, regimen: 'taxane', cycleDay: 5, cycleCount: 6 });
+  const payload = encodePlan(plan);
+  assert.ok(payload.includes('cl=7'));
+  const result = decodePlan(payload);
+  assert.equal(result.ok, true);
+  assert.equal(result.plan.cycleLength, 7);
 });
 
 test('every curated preset round-trips and keeps its identity', () => {
@@ -135,10 +155,14 @@ test('buildPlanHash prefixes the payload with #plan=', () => {
   assert.ok(hash.startsWith('#plan=' + PLAN_SCHEMA_VERSION + '.'));
 });
 
-test('buildPlanUrl strips any existing hash before appending the plan', () => {
+test('buildPlanUrl strips any existing hash and unrelated query params (P1 #12)', () => {
   const url = buildPlanUrl(customPlan(), 'https://example.com/app/#old=1');
   assert.ok(url.startsWith('https://example.com/app/#plan='));
   assert.ok(!url.includes('#old=1'));
+  const withQuery = buildPlanUrl(customPlan(), 'https://example.com/app/?audit=example&utm_source=x#old=1');
+  assert.ok(withQuery.startsWith('https://example.com/app/#plan='));
+  assert.ok(!withQuery.includes('audit=example'));
+  assert.ok(!withQuery.includes('utm_source'));
 });
 
 test('extractPlanPayload reads the payload and ignores other hashes', () => {
@@ -158,7 +182,7 @@ test('the plan link note states links are non-identifying and never carry PHI', 
 });
 
 test('an encoded payload only ever contains the allowed scenario keys', () => {
-  const allowed = new Set(['p', 'r', 't', 'w', 'd', 'n', 'e', 'k', 'c', 'y', 'l', 'h']);
+  const allowed = new Set(['p', 'r', 't', 'w', 'd', 'n', 'e', 'k', 'cl', 'c', 'y', 'l', 'h']);
   for (const plan of [customPlan(), customPlan({ presetId: PRESETS[0].id })]) {
     const payload = encodePlan(plan);
     const body = payload.slice(payload.indexOf('.') + 1);
@@ -196,7 +220,11 @@ const HOSTILE_PAYLOADS = [
   ['v2 payload carrying the v3-only timeline cycle key', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&y=5&l=0&h=light'],
   ['v3 payload missing the timeline cycle key', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light'],
   ['wrong version 0', '0.p=custom&c=0&l=0&h=light'],
-  ['wrong version 4', '4.p=custom&c=0&y=1&l=0&h=light'],
+  ['wrong version 5', '5.p=custom&c=0&y=1&l=0&h=light'],
+  ['v3 payload carrying the v4-only cycle length key', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&cl=7&c=0&y=1&l=0&h=light'],
+  ['v4 custom payload missing the cycle length key', '4.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light'],
+  ['bad cycle length value', '4.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&cl=10&c=0&y=1&l=0&h=light'],
+  ['non-integer cycle length', '4.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&cl=7.5&c=0&y=1&l=0&h=light'],
   ['non-numeric version', 'v3.p=custom&c=0&y=1&l=0&h=light'],
   ['empty body', '3.'],
   ['key with no value', '3.p'],

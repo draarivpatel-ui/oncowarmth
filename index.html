@@ -75,6 +75,7 @@
                 <option value="7">7 days (weekly)</option>
                 <option value="14">14 days</option>
                 <option value="21" selected>21 days</option>
+                <option value="28">28 days</option>
               </select>
             </label>
             <label for="input-exposure">Outdoor exposure (minutes)
@@ -128,7 +129,7 @@
           <div class="field-grid">
             <label for="input-oral-temp">Oral temperature
               <span class="temp-row">
-                <input type="number" id="input-oral-temp" name="oralTemp" step="0.1" value="98.9">
+                <input type="number" id="input-oral-temp" name="oralTemp" step="any" value="98.9">
                 <select id="input-oral-temp-unit" name="oralTempUnit" aria-label="Oral temperature unit">
                   <option value="F" selected>F</option>
                   <option value="C">C</option>
@@ -137,6 +138,7 @@
             </label>
           </div>
           <p class="field-hint" id="temp-hint" hidden></p>
+          <p class="field-hint symptom-local-alert" id="symptom-local-alert" role="alert" hidden></p>
           <div class="checkbox-grid">
             <label class="checkbox-label" for="flag-chills">
               <input type="checkbox" id="flag-chills" name="shakingChills"> Shaking chills or rigors
@@ -172,6 +174,7 @@
     <section id="cycle-timeline-section" class="card" aria-labelledby="cycle-timeline-heading">
       <h2 id="cycle-timeline-heading"><span class="step-number">4</span> Cumulative Neuropathy Timeline (Cycles 1-12)</h2>
       <p class="notice" id="cycle-timeline-notice"></p>
+      <p class="notice" id="cycle-timeline-independent-note">The cycle buttons below are an independent educational explorer: they change only this timeline and its visit questions, never the planner's current cycle number in section 2.</p>
       <div id="cycle-timeline-disclosure" class="cycle-timeline-disclosure" hidden></div>
       <div id="cycle-phase-buttons" class="cycle-phase-buttons" role="group" aria-label="Cycle phase selectors"></div>
       <div id="cycle-stepper" class="cycle-stepper" role="group" aria-label="Exact cycle selector"></div>
@@ -208,7 +211,7 @@
       <form id="log-form" class="log-form">
         <label for="log-temp">Oral temperature
           <span class="temp-row">
-            <input type="number" id="log-temp" step="0.1" value="98.6">
+            <input type="number" id="log-temp" step="any">
             <select id="log-temp-unit" aria-label="Log temperature unit">
               <option value="F" selected>F</option>
               <option value="C">C</option>
@@ -236,6 +239,7 @@
       </form>
       <p class="field-hint" id="log-temp-hint" hidden></p>
       <p class="notice" id="log-notes-notice" hidden></p>
+      <p class="notice storage-warning" id="storage-warning" role="alert" hidden></p>
       <div id="log-triage" class="redflag-banner" role="alert" hidden></div>
       <ul id="log-list" class="log-list"></ul>
       <h3>Logged oral temperatures</h3>
@@ -268,7 +272,7 @@
         <button type="button" id="visit-summary-csv" class="btn">Download Visit Summary (CSV, zero-PHI)</button>
         <button type="button" id="visit-summary-json" class="btn">Download Visit Summary (JSON, zero-PHI)</button>
       </div>
-      <p class="field-hint" id="visit-summary-note">Visit summary exports contain only timestamps, oral temperatures, structured symptoms, cold-exposure flags, regimen, cycle day, and checklist readiness count. They never contain names, free-text notes, or any private patient information.</p>
+      <p class="field-hint" id="visit-summary-note">Visit summary exports contain exactly these fields: entry timestamps (date and time), oral temperatures, structured symptom values, cold-exposure flags, the current regimen, the current cycle day, and the checklist readiness count. They never contain names or free-text notes. Timestamps and health details can still be sensitive: review the file before sharing it, and share it only with your care team.</p>
       <p class="field-hint" id="handoff-copy-status" hidden></p>
       <p class="notice" id="plan-link-note">Plan links contain only non-identifying scenario settings (regimen or preset, weather, cycle day, and view preferences). They never contain names, notes, log entries, or any private patient information.</p>
       <p class="field-hint" id="plan-copy-status" hidden></p>

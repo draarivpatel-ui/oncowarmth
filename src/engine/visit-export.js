@@ -40,7 +40,9 @@ export const VISIT_SUMMARY_CSV_HEADER =
 // Matches string cells whose first non-whitespace character is a spreadsheet
 // formula trigger (=, +, -, @) or a tab/CR/LF that spreadsheet apps strip
 // before parsing. Numeric JavaScript values bypass this check entirely.
-const CSV_FORMULA_TRIGGER = /^[\t\r\n ]*[=+\-@\t\r]/;
+// LF is included in the trigger class (P2 fix): a leading line feed followed
+// by ordinary text still earns the apostrophe prefix.
+const CSV_FORMULA_TRIGGER = /^[\t\r\n ]*[=+\-@\t\r\n]/;
 
 // OWASP CSV formula-injection neutralization. Numbers pass through untouched
 // so genuine numeric values (including negative temperatures) stay numeric.
@@ -85,9 +87,10 @@ export function buildVisitSummaryModel(config = {}) {
   // Per-entry rows carry ONLY the four allowlisted fields. The free-text
   // note field is dropped entirely: it is never read, never copied, never
   // referenced. The "Other" symptom exports as the literal string "Other"
-  // (a structured dropdown value, not free text).
+  // (a structured dropdown value, not free text). Every string cell still
+  // passes through OWASP formula-injection neutralization at CSV build time.
   const entries = list.map((entry) => {
-    const e = entry || {};
+    const e = entry && typeof entry === 'object' ? entry : {};
     const symptom = typeof e.symptom === 'string' ? e.symptom : 'None';
     return {
       timestamp: typeof e.timestamp === 'string' ? e.timestamp : null,

@@ -27,23 +27,38 @@ import {
   formatLocalTime,
   entryHasUnreadNote,
   entryAssessment,
+  entryTriageFlag,
+  entryNoteAssessment,
   loggedUrgentEntries
 } from './export.js';
 import {
   TRIAGE_BANNER,
   EMERGENCY_BANNER,
+  HYPOTHERMIA_BANNER,
   GUIDANCE_911,
   GUIDANCE_FEVER,
+  GUIDANCE_HYPOTHERMIA,
   GUIDANCE_TEMP_MISSING,
   GUIDANCE_TEMP_INVALID,
   GUIDANCE_NO_FLAGS,
   FEVER_THRESHOLD_F,
   FEVER_THRESHOLD_C,
   EMERGENCY_911_FLAGS,
-  URGENT_WINDOW_MS
+  URGENT_WINDOW_MS,
+  TIER_NONE,
+  TIER_HYPOTHERMIA,
+  TIER_ONCOLOGY,
+  TIER_911,
+  tierRank,
+  evaluationTier,
+  entryTier,
+  tierBanner,
+  tierGuidance,
+  resolveActiveTriage,
+  classifyLogEntries
 } from './neutropenia.js';
-import { regimenLabel, OXALIPLATIN_ACUTE_MAX_DAY, fahrenheitToCelsius, round1 } from './thermal-risk.js';
-import { formatProbability, ML_HIDDEN_NOTICE, ML_TEMP_MISSING_NOTICE } from './ml-triage.js';
+import { regimenLabel, OXALIPLATIN_ACUTE_MAX_DAY, fahrenheitToCelsius, round1, clampCycleDay, clampCycleCount } from './thermal-risk.js';
+import { formatProbability, ML_HIDDEN_NOTICE, ML_TEMP_MISSING_NOTICE, ML_TEMP_INVALID_NOTICE, ML_HYPOTHERMIA_NOTICE, ML_CONTEXT_NOTICE } from './ml-triage.js';
 import { buildReadinessModel, CHECKLIST_NOTICE } from './readiness-checklist.js';
 import { buildCycleTimelineModel, TIMELINE_NOTICE } from './cycle-timeline.js';
 
@@ -66,22 +81,49 @@ export const HANDOFF_WRITE_IN_LINES = [
 // ---------- Safety banner ----------
 
 // Determine the top safety banner tier from the current red flags and the
-// derived urgent state. 911-tier flags always beat fever-tier flags, and an
-// unacknowledged 24-hour logged emergency is never hidden.
+// derived urgent state. This reuses the single shared severity-first
+// resolver semantics (P0-1): an unacknowledged emergency-911 event is never
+// displaced by a later oncology-tier fever, and the hypothermia guard
+// (P0-3) outranks "none" while sitting below the oncology tier.
+//
+// Tier names returned here keep the historical '911' / 'oncology' /
+// 'monitor' / 'clear' vocabulary used by the print stylesheet, plus
+// 'hypothermia' for the low-temperature guard.
 export function handoffSafetyBanner({ redFlags, urgentState }) {
   const flags = redFlags || { urgent: false, reasons: [], reasonLabels: [], tempAssessed: false, guidance: '' };
-  const urgent = urgentState || { urgent: false, currentUrgent: false, logUrgent: false, latestEntry: null };
+  const urgent = urgentState || null;
 
-  // Current-input urgency always shows regardless of acknowledgment.
-  if (flags.urgent) {
-    const needs911 = (flags.reasons || []).some((key) => EMERGENCY_911_FLAGS.includes(key));
-    if (needs911) {
+  const currentTier = evaluationTier(flags);
+  const logTier =
+    urgent && urgent.logUrgent
+      ? urgent.tier && urgent.source === 'log'
+        ? urgent.tier
+        : entryTier(urgent.latestEntry)
+      : TIER_NONE;
+
+  // Severity first: a higher-tier unacknowledged log event beats a
+  // lower-tier current event; current inputs win ties (they are now).
+  const currentWins =
+    currentTier !== TIER_NONE && tierRank(currentTier) >= tierRank(logTier);
+
+  if (currentWins) {
+    if (currentTier === TIER_911) {
       return {
         tier: '911',
         urgent: true,
         banner: EMERGENCY_BANNER,
         guidance: GUIDANCE_911,
         reasons: flags.reasonLabels || [],
+        source: 'current'
+      };
+    }
+    if (currentTier === TIER_HYPOTHERMIA) {
+      return {
+        tier: 'hypothermia',
+        urgent: true,
+        banner: HYPOTHERMIA_BANNER,
+        guidance: GUIDANCE_HYPOTHERMIA,
+        reasons: [],
         source: 'current'
       };
     }
@@ -96,21 +138,23 @@ export function handoffSafetyBanner({ redFlags, urgentState }) {
   }
 
   // A logged emergency within the last 24 hours that has not been
-  // acknowledged stays visible on the handoff.
-  if (urgent.logUrgent && urgent.latestEntry) {
-    const entry = urgent.latestEntry;
-    const entryNeeds911 = Boolean(
-      entry.banner && entry.banner === EMERGENCY_BANNER
-    );
-    return {
-      tier: entryNeeds911 ? '911' : 'oncology',
-      urgent: true,
-      banner: entry.banner || TRIAGE_BANNER,
-      guidance: entryNeeds911 ? GUIDANCE_911 : GUIDANCE_FEVER,
-      reasons: entry.reasonLabels || [],
-      source: 'log',
-      latestEntry: entry
-    };
+  // acknowledged stays visible on the handoff. The winning entry comes from
+  // the shared resolver so an acknowledged higher-tier entry can never lend
+  // its banner to a lower-tier active winner.
+  if (logTier !== TIER_NONE && urgent) {
+    const entry = urgent.winningEntry || urgent.latestEntry;
+    if (entry) {
+      const tier = logTier;
+      return {
+        tier: tier === TIER_911 ? '911' : tier === TIER_HYPOTHERMIA ? 'hypothermia' : 'oncology',
+        urgent: true,
+        banner: entry.banner || tierBanner(tier) || TRIAGE_BANNER,
+        guidance: tierGuidance(tier),
+        reasons: entry.reasonLabels || [],
+        source: 'log',
+        latestEntry: entry
+      };
+    }
   }
 
   // No urgency: report the honest monitoring status.
@@ -150,15 +194,17 @@ export function handoffRegimenInfo({ thermalRisk }) {
   const thermal = thermalRisk || {};
   const input = thermal.input || {};
   const regimen = input.regimen || 'other';
-  const cycleDay = Number.isFinite(input.cycleDay) ? input.cycleDay : 1;
-  const cycleCount = Number.isFinite(input.cycleCount) ? input.cycleCount : 1;
+  // Invalid cycle days (for example 0) clamp to day 1 consistently with the
+  // thermal engine and the quick reference (P1 #7).
+  const cycleDay = clampCycleDay(input.cycleDay);
+  const cycleCount = clampCycleCount(input.cycleCount);
   const oxaliplatinAcute =
     regimen === 'oxaliplatin' && cycleDay >= 1 && cycleDay <= OXALIPLATIN_ACUTE_MAX_DAY;
 
   const coldGuidance = oxaliplatinAcute
     ? [
         'Avoid cold drinks and iced beverages during the oxaliplatin acute window (cycle days 1 to 5), even if you feel fine.',
-        'Let cold or refrigerated food warm toward room temperature before eating during cycle days 1 to 5 after oxaliplatin.',
+        'Keep perishable food refrigerated until preparation during cycle days 1 to 5 after oxaliplatin; use insulated gloves or a cloth barrier for brief cold handling and ask your care team about safe food preparation.',
         'Protect bare metal contact (doorknobs, steering wheels, cart handles) with gloves or a cloth barrier during cycle days 1 to 5 after oxaliplatin.'
       ]
     : [];
@@ -179,10 +225,15 @@ export function handoffRegimenInfo({ thermalRisk }) {
 
 // Log entries from the last 24 hours, newest last. Each entry carries both
 // F and C temperatures. A null temperature is rendered as "No temperature
-// recorded", never as an invented value.
-export function handoffTemperatureLog({ logEntries, now = Date.now() }) {
+// recorded", never as an invented value. The triage flag and the note
+// assessment are separate fields (P1 #10): a note never overwrites an
+// urgent flag. Each entry also carries its active/acknowledged/historical
+// status recalculated at build time (P1 #9).
+export function handoffTemperatureLog({ logEntries, now = Date.now(), acknowledgedAt = null }) {
   const list = Array.isArray(logEntries) ? logEntries : [];
   const cutoff = now - URGENT_WINDOW_MS;
+  const ackMs = typeof acknowledgedAt === 'string' ? Date.parse(acknowledgedAt) : NaN;
+  const hasAck = Number.isFinite(ackMs);
   const recent = list.filter((entry) => {
     if (!entry) {
       return false;
@@ -203,6 +254,13 @@ export function handoffTemperatureLog({ logEntries, now = Date.now() }) {
       hasTemp &&
       (entry.tempF >= FEVER_THRESHOLD_F - 1e-9 ||
         (Number.isFinite(entry.tempC) && entry.tempC >= FEVER_THRESHOLD_C - 1e-9));
+    const t = Date.parse(entry.timestamp);
+    const safetyEvent = Boolean(entry.triage || entry.hypothermia);
+    const status = !safetyEvent
+      ? 'none'
+      : hasAck && t <= ackMs
+        ? 'acknowledged'
+        : 'active';
     return {
       timestamp: entry.timestamp,
       displayTime: formatLocalTime(entry.timestamp),
@@ -213,8 +271,12 @@ export function handoffTemperatureLog({ logEntries, now = Date.now() }) {
       symptom: entry.symptom || 'None',
       note: entry.note || '',
       triage: Boolean(entry.triage),
+      hypothermia: Boolean(entry.hypothermia),
       fever,
-      flagged: Boolean(entry.triage) || fever,
+      flagged: Boolean(entry.triage) || Boolean(entry.hypothermia) || fever,
+      triageFlag: entryTriageFlag(entry),
+      noteAssessment: entryNoteAssessment(entry),
+      status,
       assessment: entryAssessment(entry),
       unreadNote: entryHasUnreadNote(entry)
     };
@@ -224,28 +286,43 @@ export function handoffTemperatureLog({ logEntries, now = Date.now() }) {
     entries,
     hasEntries: entries.length > 0,
     hasRecordedTemp: entries.some((e) => e.hasTemp),
-    urgentCount: entries.filter((e) => e.triage).length
+    urgentCount: entries.filter((e) => e.triage).length,
+    activeCount: entries.filter((e) => e.status === 'active').length,
+    acknowledgedCount: entries.filter((e) => e.status === 'acknowledged').length
   };
 }
 
 // ---------- ML note ----------
 
 // The ML score is hidden whenever current or persisted 24h red flags are
-// active or the temperature was not validly assessed. When shown, the
-// probability caps at "over 99 percent" via formatProbability.
+// active, the hypothermia guard is triggered (P0-3), or the temperature was
+// not validly assessed. When shown, the probability caps at "over 99
+// percent" via formatProbability and the concise synthetic-model
+// limitations travel with the number (P1 #15).
 export function handoffMlNote({ redFlags, urgentState, mlProbability }) {
   const flags = redFlags || { urgent: false, tempAssessed: false };
   const logUrgent = Boolean(urgentState && urgentState.logUrgent);
-  if (flags.urgent || logUrgent) {
-    return { hidden: true, text: ML_HIDDEN_NOTICE };
+  const resolvedUrgent = Boolean(urgentState && urgentState.urgent);
+  if (flags.urgent || logUrgent || resolvedUrgent) {
+    return { hidden: true, text: ML_HIDDEN_NOTICE, context: ML_CONTEXT_NOTICE };
+  }
+  if (flags.hypothermia) {
+    return { hidden: true, text: ML_HYPOTHERMIA_NOTICE, context: ML_CONTEXT_NOTICE };
+  }
+  if (flags.tempInvalid) {
+    return { hidden: true, text: ML_TEMP_INVALID_NOTICE, context: ML_CONTEXT_NOTICE };
   }
   if (!flags.tempAssessed) {
-    return { hidden: true, text: ML_TEMP_MISSING_NOTICE };
+    return { hidden: true, text: ML_TEMP_MISSING_NOTICE, context: ML_CONTEXT_NOTICE };
   }
   if (!Number.isFinite(mlProbability)) {
-    return { hidden: true, text: ML_TEMP_MISSING_NOTICE };
+    return { hidden: true, text: ML_TEMP_MISSING_NOTICE, context: ML_CONTEXT_NOTICE };
   }
-  return { hidden: false, text: formatProbability(mlProbability) };
+  return {
+    hidden: false,
+    text: formatProbability(mlProbability),
+    context: ML_CONTEXT_NOTICE
+  };
 }
 
 // ---------- Full handoff model ----------
@@ -265,7 +342,11 @@ export function buildShiftHandoffModel(state = {}) {
 
   const safety = handoffSafetyBanner({ redFlags, urgentState });
   const regimen = handoffRegimenInfo({ thermalRisk });
-  const tempLog = handoffTemperatureLog({ logEntries, now: state.now });
+  const tempLog = handoffTemperatureLog({
+    logEntries,
+    now: state.now,
+    acknowledgedAt: state.acknowledgedAt
+  });
   const mlNote = handoffMlNote({ redFlags, urgentState, mlProbability });
 
   // Build the readiness checklist summary for the handoff. The context comes
@@ -287,8 +368,16 @@ export function buildShiftHandoffModel(state = {}) {
   });
 
   // Also surface any logged urgent entries across the whole log (not just
-  // 24h) so the handoff never contradicts the log.
+  // 24h) so the handoff never contradicts the log, separated into active,
+  // acknowledged, and historical statuses recalculated at build time (P1 #9).
   const allLoggedUrgent = loggedUrgentEntries(logEntries);
+  const classifyNow = Number.isFinite(state.now)
+    ? state.now
+    : Date.parse(state.generatedAt) || Date.now();
+  const classified = classifyLogEntries(logEntries, state.acknowledgedAt, classifyNow);
+  const activeUrgent = classified.active;
+  const acknowledgedUrgent = classified.acknowledged;
+  const historicalUrgent = classified.historical;
 
   return {
     title: HANDOFF_TITLE,
@@ -302,6 +391,9 @@ export function buildShiftHandoffModel(state = {}) {
     readiness,
     cycleTimeline,
     allLoggedUrgentCount: allLoggedUrgent.length,
+    activeUrgentCount: activeUrgent.length,
+    acknowledgedUrgentCount: acknowledgedUrgent.length,
+    historicalUrgentCount: historicalUrgent.length,
     questions: HANDOFF_QUESTIONS,
     writeInLines: HANDOFF_WRITE_IN_LINES,
     mlNote,
@@ -373,8 +465,16 @@ export function buildShiftHandoffText(state = {}) {
           line += ' (not read by this app)';
         }
       }
+      // The triage flag is independent of the note assessment (P1 #10): a
+      // note never overwrites an urgent flag with "not assessed".
       if (entry.flagged) {
-        line += ' | FLAGGED: ' + entry.assessment;
+        line += ' | FLAGGED: ' + entry.triageFlag;
+        if (entry.status === 'acknowledged') {
+          line += ' (acknowledged: care team contacted)';
+        }
+      }
+      if (entry.noteAssessment === 'not assessed') {
+        line += ' | note assessment: not assessed';
       }
       lines.push(line);
     }
@@ -382,11 +482,19 @@ export function buildShiftHandoffText(state = {}) {
       lines.push('No temperature recorded in the last 24 hours.');
     }
   }
-  if (model.allLoggedUrgentCount > 0) {
+  if (model.activeUrgentCount > 0) {
     lines.push(
-      'Warning: ' + model.allLoggedUrgentCount + ' urgent log ' +
-      (model.allLoggedUrgentCount === 1 ? 'entry exists' : 'entries exist') +
-      ' across the full log.'
+      'Warning: ' + model.activeUrgentCount + ' ACTIVE unacknowledged urgent log ' +
+      (model.activeUrgentCount === 1 ? 'entry exists' : 'entries exist') +
+      ' in the last 24 hours.'
+    );
+  }
+  if (model.acknowledgedUrgentCount > 0 || model.historicalUrgentCount > 0) {
+    lines.push(
+      'For reference: ' + model.acknowledgedUrgentCount + ' acknowledged and ' +
+      model.historicalUrgentCount + ' historical (older than 24h) urgent ' +
+      (model.acknowledgedUrgentCount + model.historicalUrgentCount === 1 ? 'entry' : 'entries') +
+      '; no current call instruction.'
     );
   }
   lines.push('');
@@ -429,6 +537,9 @@ export function buildShiftHandoffText(state = {}) {
   // ML note
   lines.push('=== ML DEMO NOTE ===');
   lines.push(model.mlNote.hidden ? model.mlNote.text : 'Estimated risk: ' + model.mlNote.text);
+  // The concise synthetic-model limitations travel with any percentage
+  // (P1 #15).
+  lines.push('Model limitations: ' + model.mlNote.context);
   lines.push('');
 
   // Questions
@@ -462,7 +573,9 @@ export function buildShiftHandoffHtml(state = {}) {
   const model = buildShiftHandoffModel(state);
   const parts = [];
 
-  parts.push('<div class="handoff-card" id="handoff-card-content">');
+  // Class only, never a duplicate id: the live preview and the print area
+  // both render this markup (P2 duplicate-ID fix).
+  parts.push('<div class="handoff-card">');
 
   // Title
   parts.push('<h2 class="handoff-title">' + escapeHtml(model.title) + '</h2>');
@@ -475,7 +588,9 @@ export function buildShiftHandoffHtml(state = {}) {
   const safetyClass = model.safety.urgent
     ? model.safety.tier === '911'
       ? 'handoff-safety handoff-safety-911'
-      : 'handoff-safety handoff-safety-oncology'
+      : model.safety.tier === 'hypothermia'
+        ? 'handoff-safety handoff-safety-hypothermia'
+        : 'handoff-safety handoff-safety-oncology'
     : model.safety.tier === 'monitor'
       ? 'handoff-safety handoff-safety-monitor'
       : 'handoff-safety handoff-safety-clear';
@@ -498,6 +613,12 @@ export function buildShiftHandoffHtml(state = {}) {
     );
   }
   parts.push('</div>');
+
+  // The educational boundary and fever threshold sit directly under the
+  // safety banner so urgent instructions and disclaimers stay on page 1
+  // while long logs paginate to page 2 (P1 #25).
+  parts.push('<p class="handoff-boundary handoff-boundary-top"><strong>Educational planning disclaimer:</strong> ' + escapeHtml(model.boundary) + '</p>');
+  parts.push('<p class="handoff-threshold handoff-threshold-top">Fever threshold: ' + escapeHtml(model.feverThreshold) + '</p>');
 
   // Regimen
   parts.push('<section class="handoff-section">');
@@ -524,25 +645,26 @@ export function buildShiftHandoffHtml(state = {}) {
   }
   parts.push('</section>');
 
-  // Temperature log
-  parts.push('<section class="handoff-section">');
+  // Temperature log. This section is allowed to break across print pages so
+  // overflow rows paginate cleanly to page 2 (P1 #25).
+  parts.push('<section class="handoff-section handoff-section-log">');
   parts.push('<h3>Last 24h Temperature and Symptom Log</h3>');
   if (!model.tempLog.hasEntries) {
     parts.push('<p class="handoff-empty">No log entries in the last 24 hours.</p>');
   } else {
     parts.push('<table class="handoff-log-table">');
-    parts.push('<tr><th>Time</th><th>Temperature</th><th>Symptom</th><th>Status</th></tr>');
+    parts.push('<tr><th>Time</th><th>Temperature</th><th>Symptom</th><th>Triage flag</th><th>Note assessment</th></tr>');
     for (const entry of model.tempLog.entries) {
       const rowClass = entry.flagged ? ' class="handoff-log-flagged"' : '';
-      const statusText = entry.flagged
-        ? 'FLAGGED: ' + entry.assessment
-        : entry.assessment;
+      const flagText = entry.flagged
+        ? entry.triageFlag + (entry.status === 'acknowledged' ? ' (acknowledged)' : '')
+        : entry.triageFlag;
       parts.push(
         '<tr' + rowClass + '><td>' + escapeHtml(entry.displayTime) + '</td><td>' +
         escapeHtml(entry.tempText) + '</td><td>' + escapeHtml(entry.symptom) +
         (entry.note ? '<br><span class="handoff-unread">Note: ' + escapeHtml(entry.note) +
           (entry.unreadNote ? ' (not read by this app)' : '') + '</span>' : '') +
-        '</td><td>' + escapeHtml(statusText) + '</td></tr>'
+        '</td><td>' + escapeHtml(flagText) + '</td><td>' + escapeHtml(entry.noteAssessment) + '</td></tr>'
       );
     }
     parts.push('</table>');
@@ -550,12 +672,21 @@ export function buildShiftHandoffHtml(state = {}) {
       parts.push('<p class="handoff-empty"><strong>No temperature recorded</strong> in the last 24 hours.</p>');
     }
   }
-  if (model.allLoggedUrgentCount > 0) {
+  if (model.activeUrgentCount > 0) {
     parts.push(
       '<p class="handoff-safety-logged"><strong>Warning:</strong> ' +
-      escapeHtml(model.allLoggedUrgentCount) + ' urgent log ' +
-      (model.allLoggedUrgentCount === 1 ? 'entry exists' : 'entries exist') +
-      ' across the full log.</p>'
+      escapeHtml(model.activeUrgentCount) + ' ACTIVE unacknowledged urgent log ' +
+      (model.activeUrgentCount === 1 ? 'entry exists' : 'entries exist') +
+      ' in the last 24 hours.</p>'
+    );
+  }
+  if (model.acknowledgedUrgentCount > 0 || model.historicalUrgentCount > 0) {
+    parts.push(
+      '<p class="handoff-safety-logged">For reference: ' +
+      escapeHtml(model.acknowledgedUrgentCount) + ' acknowledged and ' +
+      escapeHtml(model.historicalUrgentCount) + ' historical (older than 24h) urgent ' +
+      (model.acknowledgedUrgentCount + model.historicalUrgentCount === 1 ? 'entry' : 'entries') +
+      '; no current call instruction.</p>'
     );
   }
   parts.push('</section>');
@@ -569,10 +700,14 @@ export function buildShiftHandoffHtml(state = {}) {
     parts.push('<p class="handoff-readiness-zone-label"><strong>' + escapeHtml(zone.label) + '</strong> (' + escapeHtml(zone.checkedCount) + '/' + escapeHtml(zone.totalCount) + ')</p>');
     parts.push('<ul class="handoff-readiness-items">');
     for (const item of zone.items) {
+      // Visible accessible checked/unchecked indicators (P1 #27): the
+      // marker reads [x] or [ ] in both HTML and print, with a screen-reader
+      // label, instead of an empty span distinguished only by a data attribute.
       parts.push(
-        '<li><span class="handoff-checkbox" aria-hidden="true"' +
-        (item.checked ? ' data-checked="true"' : '') +
-        '></span>' + escapeHtml(item.label) + '</li>'
+        '<li><span class="handoff-checkbox" role="img" aria-label="' +
+        (item.checked ? 'checked' : 'not checked') + '">' +
+        (item.checked ? '[x]' : '[ ]') +
+        '</span> ' + escapeHtml(item.label) + '</li>'
       );
     }
     parts.push('</ul>');
@@ -626,6 +761,9 @@ export function buildShiftHandoffHtml(state = {}) {
       : 'Estimated risk: <strong>' + escapeHtml(model.mlNote.text) + '</strong>') +
     '</p>'
   );
+  // The concise synthetic-model limitations travel with any percentage
+  // (P1 #15).
+  parts.push('<p class="handoff-ml-context">Model limitations: ' + escapeHtml(model.mlNote.context) + '</p>');
   parts.push('</section>');
 
   // Questions
@@ -633,7 +771,7 @@ export function buildShiftHandoffHtml(state = {}) {
   parts.push('<h3>Questions for the Oncology Team</h3>');
   parts.push('<ul class="handoff-questions">');
   for (const q of model.questions) {
-    parts.push('<li><span class="handoff-checkbox" aria-hidden="true"></span>' + escapeHtml(q) + '</li>');
+    parts.push('<li><span class="handoff-checkbox" role="img" aria-label="not checked">[ ]</span> ' + escapeHtml(q) + '</li>');
   }
   parts.push('</ul>');
   parts.push('</section>');

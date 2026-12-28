@@ -234,7 +234,14 @@ export function buildLineChart(config) {
     for (const series of panelSeries) {
       const scale = scaleFor(axisOf(series));
       const color = escapeHtml(series.color);
-      const pts = series.points.map((p) => ({ x: xScale(p.x), y: scale(p.y), raw: p }));
+      // Points with a non-finite y are GAPS (P1 #5): a missing temperature is
+      // never coerced to 0. Gaps break the line path into segments and are
+      // skipped for markers, so the chart preserves missing measurements
+      // cleanly instead of drawing a false rise from zero.
+      const mapped = series.points.map((p) =>
+        Number.isFinite(p.y) ? { x: xScale(p.x), y: scale(p.y), raw: p } : null
+      );
+      const pts = mapped.filter((p) => p !== null);
       if (series.area && pts.length > 1) {
         const corners = [{ x: pts[0].x, y: bottom }, ...pts, { x: pts[pts.length - 1].x, y: bottom }];
         parts.push(
@@ -242,8 +249,25 @@ export function buildLineChart(config) {
             '" fill="' + color + '" fill-opacity="0.14"/>'
         );
       }
+      // Build the line path segment by segment, breaking at gaps.
+      let pathD = '';
+      let segment = [];
+      const flushSegment = () => {
+        if (segment.length > 0) {
+          pathD += (pathD === '' ? '' : ' ') + linePath(segment);
+          segment = [];
+        }
+      };
+      for (const p of mapped) {
+        if (p === null) {
+          flushSegment();
+        } else {
+          segment.push(p);
+        }
+      }
+      flushSegment();
       parts.push(
-        '<path d="' + linePath(pts) + '" fill="none" stroke="' + color +
+        '<path d="' + pathD + '" fill="none" stroke="' + color +
           '" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"' +
           (series.dashed ? ' stroke-dasharray="7 5"' : '') + '/>'
       );

@@ -192,6 +192,7 @@ function textEl(x, y, content, size, options = {}) {
     '<text x="' + round2(x) + '" y="' + round2(y) + '" text-anchor="' + (options.anchor || 'middle') +
     '" font-size="' + round2(size) + '" fill="' + (options.fill || PAINT.ink) + '"' +
     (options.weight ? ' font-weight="' + options.weight + '"' : '') +
+    (options.transform ? ' transform="' + options.transform + '"' : '') +
     '>' + escapeHtml(content) + '</text>'
   );
 }
@@ -225,9 +226,14 @@ function pathEl(d, stroke, extra = '') {
 }
 
 // Render the 12-cycle cumulative neuropathy and acute cold-window curve as a
-// pure SVG string. All dynamic text is escaped. The curve is always stamped
-// with the educational-reference disclaimer; preset (demo) data additionally
-// carries the DEMO DATA stamp.
+// pure SVG string followed by a wrapping HTML legend (P1 #19). All dynamic
+// text is escaped. Layout guarantees:
+//   - the demo stamp occupies its own top band and the disclaimer sits on a
+//     separate line below it, so the stamp never covers the disclaimer,
+//   - the rotated y-axis label emits its transform and sits outside the
+//     tick labels,
+//   - the legend is HTML with flex-wrap below the SVG, so keys never clip
+//     on 320/390px screens.
 // model: result of buildCycleTimelineModel
 // options: { width, fontSize, title }
 export function buildCycleTimelineSvg(model, options = {}) {
@@ -238,8 +244,9 @@ export function buildCycleTimelineSvg(model, options = {}) {
 
   const padLeft = font * 3.2;
   const padRight = font * 1.2;
-  const padTop = font * 4.6; // room for demo stamp + disclaimer
-  const padBottom = font * 5.4; // room for cycle labels + legend
+  // Top band: stamp row (font * 2.3) plus a separate disclaimer line.
+  const padTop = font * 6.4;
+  const padBottom = font * 5.2; // room for cycle labels + x-axis title in separate bands
   const plotW = width - padLeft - padRight;
   const plotH = font * 14;
   const height = padTop + plotH + padBottom;
@@ -256,22 +263,24 @@ export function buildCycleTimelineSvg(model, options = {}) {
   );
   parts.push('<title>' + escapeHtml(title) + '</title>');
 
-  // Disclaimer stamp, top-left.
-  parts.push(textEl(padLeft, font * 1.1, model.disclaimer, font * 0.82, { anchor: 'start', fill: PAINT.muted, weight: 600 }));
-
-  // Demo-data stamp (preset data only), top-right.
+  // Demo-data stamp (preset data only), in its own top band, capped to the
+  // plot width so it never starts outside the box on narrow screens.
   if (model.demoData) {
-    const stampW = font * 21;
+    const stampW = Math.min(font * 21, Math.max(font * 8, width - padLeft - padRight));
     const stampX = width - padRight - stampW;
+    const stampFont = Math.min(font * 0.95, (stampW - font * 0.8) / (DEMO_DATA_STAMP.length * 0.62));
     parts.push(
       rectEl(stampX, font * 0.4, stampW, font * 1.9, PAINT.stampBg,
         ' rx="' + round2(font * 0.5) + '" stroke="' + PAINT.stampBorder + '" stroke-width="1"')
     );
     parts.push(
-      textEl(stampX + stampW / 2, font * 1.75, DEMO_DATA_STAMP, font * 0.95,
+      textEl(stampX + stampW / 2, font * 1.75, DEMO_DATA_STAMP, stampFont,
         { fill: PAINT.stampText, weight: 700 })
     );
   }
+
+  // Disclaimer on its own line below the stamp band, never overlapped.
+  parts.push(textEl(padLeft, font * 3.6, model.disclaimer, font * 0.82, { anchor: 'start', fill: PAINT.muted, weight: 600 }));
 
   // Horizontal gridlines at 0, 25, 50, 75, 100.
   for (const tick of [0, 25, 50, 75, 100]) {
@@ -280,9 +289,13 @@ export function buildCycleTimelineSvg(model, options = {}) {
     parts.push(textEl(padLeft - font * 0.5, y + font * 0.35, String(tick), font * 0.85, { anchor: 'end', fill: PAINT.muted }));
   }
 
-  // Y-axis label.
-  parts.push(textEl(font * 0.9, padTop + plotH / 2, 'Awareness (0-100)', font * 0.85, {
-    anchor: 'middle', fill: PAINT.muted, transform: 'rotate(-90 ' + round2(font * 0.9) + ' ' + round2(padTop + plotH / 2) + ')'
+  // Y-axis label, rotated via an emitted transform and placed left of the
+  // tick labels so it never crosses tick 50.
+  const axisLabelX = font * 0.9;
+  const axisLabelY = padTop + plotH / 2;
+  parts.push(textEl(axisLabelX, axisLabelY, 'Awareness (0-100)', font * 0.85, {
+    anchor: 'middle', fill: PAINT.muted,
+    transform: 'rotate(-90 ' + round2(axisLabelX) + ' ' + round2(axisLabelY) + ')'
   }));
 
   // Phase background bands.
@@ -339,18 +352,21 @@ export function buildCycleTimelineSvg(model, options = {}) {
     }
   }
 
-  // X-axis label.
-  parts.push(textEl(padLeft + plotW / 2, height - font * 0.5, 'Treatment cycle', font, { fill: PAINT.muted }));
-
-  // Legend.
-  const legendY = plotBottom + font * 3.6;
-  parts.push(rectEl(padLeft, legendY - font * 0.7, font * 1.2, font * 0.5, PAINT.acute, ' rx="2" fill-opacity="0.55"'));
-  parts.push(textEl(padLeft + font * 1.6, legendY, 'Acute cold window (Days 1-5 each cycle)', font * 0.82, { anchor: 'start', fill: PAINT.muted }));
-  const cumLegendX = padLeft + font * 30;
-  parts.push(lineEl(cumLegendX, legendY - font * 0.45, cumLegendX + font * 1.8, legendY - font * 0.45, PAINT.cumulative, ' stroke-width="3"'));
-  parts.push(textEl(cumLegendX + font * 2.2, legendY, 'Cumulative persistent neuropathy awareness', font * 0.82, { anchor: 'start', fill: PAINT.muted }));
+  // X-axis label, in its own band below the cycle number labels.
+  parts.push(textEl(padLeft + plotW / 2, height - font * 0.6, 'Treatment cycle', font, { fill: PAINT.muted }));
 
   parts.push('</svg>');
+
+  // Wrapping HTML legend below the SVG (P1 #19): flex-wrap keeps every key
+  // visible on 320/390px screens instead of clipping outside the SVG.
+  parts.push(
+    '<div class="chart-legend cycle-timeline-legend">' +
+    '<span class="chart-legend-item"><span class="chart-legend-swatch chart-legend-swatch-bar" style="background:' +
+    PAINT.acute + ';opacity:0.55"></span>Acute cold window (Days 1-5 each cycle)</span>' +
+    '<span class="chart-legend-item"><span class="chart-legend-swatch chart-legend-swatch-line" style="background:' +
+    PAINT.cumulative + '"></span>Cumulative persistent neuropathy awareness</span>' +
+    '</div>'
+  );
   return parts.join('');
 }
 

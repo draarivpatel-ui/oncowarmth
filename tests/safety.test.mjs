@@ -144,8 +144,9 @@ test('P0-1: the Other symptom and any note export as not assessed, never none', 
     { timestamp: 't2', tempF: 98.6, symptom: 'None', note: '', triage: false }
   ]);
   const rows = csv.trim().split('\n').slice(3);
-  assert.ok(rows[0].endsWith(',not assessed'));
-  assert.ok(rows[1].endsWith(',none'));
+  // Columns: timestamp, temp, symptom, note, triage_flag, note_assessment, provenance
+  assert.ok(rows[0].includes(',none,not assessed,'));
+  assert.ok(rows[1].endsWith(',none,none,unknown'));
 });
 
 // ---------- P0-5: 24-hour logged emergency persistence ----------
@@ -304,7 +305,7 @@ test('P1-3: oxaliplatin days 1 to 5 floor at Moderate while R-CHOP stays low in 
   assert.equal(ox.band, 'Moderate');
   const guidance = ox.actions.join(' ').toLowerCase();
   assert.ok(guidance.includes('cold drinks'));
-  assert.ok(guidance.includes('cold or refrigerated food'));
+  assert.ok(guidance.includes('perishable food'));
   assert.ok(guidance.includes('bare metal'));
 
   const rchop = computeThermalRisk({ ...base, regimen: 'other' });

@@ -14,11 +14,12 @@
 //     floor" marker whenever the oxaliplatin days 1-5 floor is applied,
 //   - the cold-sensitivity percentage for that day,
 //   - the planned ambient air temperature,
-//   - a symptom dot for any caregiver log entry aligned to that column by
-//     recency (the most recent entry sits on the current cycle day).
+//   - a symptom dot for any caregiver log entry grouped to that column by
+//     ACTUAL LOCAL DATE (highest severity retained per day, multiple
+//     readings marked with a ring and count).
 //
 // Preset (demo) data always carries the "DEMO DATA, NOT A PATIENT" stamp.
-// Log entries are aligned to columns by recency only; the caption says so.
+// Log entries are grouped by local calendar date; the caption says so.
 //
 // EDUCATIONAL ONLY. OncoWarmth is not a medical device and never replaces
 // an oncology care team.
@@ -35,6 +36,21 @@ import { escapeHtml, DEMO_DATA_STAMP } from './export.js';
 
 export const STRIP_DAY_COUNT = 7;
 export const STRIP_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+export const STRIP_DAY_MS = 24 * 60 * 60 * 1000;
+
+// Start of the local calendar day for a timestamp (local timezone).
+export function localDayStart(ms) {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+// Whole local calendar days between two timestamps (positive when `a` is
+// before `b`). Used to group log observations by ACTUAL local date (P1 #8)
+// instead of relabeling same-minute rows as consecutive days.
+export function localDayOffset(fromMs, toMs) {
+  return Math.round((localDayStart(toMs) - localDayStart(fromMs)) / STRIP_DAY_MS);
+}
 
 // Symptom severity tiers for the strip dot: 0 = no entry or "None",
 // 1 = noted non-urgent symptom, 2 = urgent (triage) entry.
@@ -153,14 +169,18 @@ export function buildSevenDayModel(config) {
       hasLog: false,
       symptom: null,
       severity: 0,
-      triage: false
+      triage: false,
+      readingCount: 0
     });
   }
 
-  // Align the most recent log entries (last 7 days) to columns by recency:
-  // the newest entry sits on the current cycle day (today) column and older
-  // entries step back one column each. Future columns (after today) never
-  // receive log entries.
+  // Align log entries to columns by ACTUAL LOCAL DATE (P1 #8): an entry maps
+// to the column whose local calendar date matches the entry's local date
+// (today's column = the current cycle day, each earlier column = one local
+// day earlier). Multiple readings on the same local date land on the SAME
+// column: the highest severity is retained and the reading count is marked,
+// so three same-minute rows are never relabeled as days 1, 2, and 3, and a
+// lone week-old entry never appears as today's observation.
   const recent = logEntries
     .filter((entry) => {
       if (!entry) {
@@ -169,20 +189,26 @@ export function buildSevenDayModel(config) {
       const t = Date.parse(entry.timestamp);
       return Number.isFinite(t) && t <= now && now - t < STRIP_WEEK_MS;
     })
-    .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
-    .slice(-STRIP_DAY_COUNT);
+    .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
   const todayIndex = days.findIndex((d) => d.isToday);
-  for (let i = 0; i < recent.length; i++) {
-    const rankFromNewest = recent.length - 1 - i;
-    const col = todayIndex - rankFromNewest;
+  for (const entry of recent) {
+    const t = Date.parse(entry.timestamp);
+    const offset = localDayOffset(t, now);
+    const col = todayIndex - offset;
     if (col < 0 || col >= days.length) {
       continue;
     }
-    const entry = recent[i];
-    days[col].hasLog = true;
-    days[col].symptom = entry.symptom || 'None';
-    days[col].severity = symptomSeverity(entry);
-    days[col].triage = Boolean(entry.triage);
+    const day = days[col];
+    const severity = symptomSeverity(entry);
+    day.hasLog = true;
+    day.readingCount += 1;
+    // Retain the highest severity on the day; ties keep the most recent
+    // (entries are processed oldest to newest).
+    if (severity >= day.severity) {
+      day.symptom = entry.symptom || 'None';
+      day.severity = severity;
+      day.triage = Boolean(entry.triage);
+    }
   }
 
   return {
@@ -202,7 +228,13 @@ export function buildSevenDayModel(config) {
 }
 
 // Render the model as a pure SVG string. options: { width, height, fontSize,
-// title }. All dynamic text is escaped.
+// title }. All dynamic text is escaped. Layout guarantees (P1 #19-#21):
+//   - the demo stamp is capped to the plot width and its text scales down,
+//     so it never starts outside the box on narrow screens,
+//   - the Moderate floor is ONE shared dashed line with a single keyed label
+//     in the top band, never per-column text overprinting the score,
+//   - narrow columns drop the "Day" prefix and the per-column "sensitivity"
+//     word, and one shared axis title sits below the strip.
 export function buildSevenDayStrip(model, options = {}) {
   const width = options.width || 680;
   const font = options.fontSize || 12;
@@ -211,10 +243,11 @@ export function buildSevenDayStrip(model, options = {}) {
 
   const padLeft = font * 1.2;
   const padRight = font * 1.2;
-  const padTop = font * 3.4; // room for the demo stamp row
-  const padBottom = font * 5.2; // room for sensitivity, temp, and symptom rows
+  const padTop = font * 3.4; // room for the key/stamp row
+  const padBottom = font * 6.0; // room for sensitivity, dot, count marker, and shared title
   const plotW = width - padLeft - padRight;
   const colW = days.length > 0 ? plotW / days.length : plotW;
+  const narrow = colW < font * 4.2;
   const barAreaTop = padTop + font * 3.4; // below day badge and temp label
   const barAreaBottom = padTop + font * 3.4 + font * 9.5;
   const barMaxH = barAreaBottom - barAreaTop;
@@ -227,31 +260,51 @@ export function buildSevenDayStrip(model, options = {}) {
   );
   parts.push('<title>' + escapeHtml(title) + '</title>');
 
-  // Demo-data stamp (preset data only), top-right.
+  // Single keyed floor marker label, top-left band (only when the floor is
+  // actually applied on at least one day).
+  const anyFloor = days.some((d) => d.floorApplied);
+  if (anyFloor) {
+    parts.push(
+      textEl(padLeft, font * 1.2, 'Dashed line = Moderate floor ' + MODERATE_FLOOR, font * 0.78,
+        { anchor: 'start', fill: PAINT.muted, weight: 600 })
+    );
+  }
+
+  // Demo-data stamp (preset data only), top-right, capped to the plot width.
   if (model.demoData) {
-    const stampW = font * 21;
+    const maxStampW = Math.max(font * 8, width - padLeft - padRight - (anyFloor ? font * 16 : 0));
+    const stampW = Math.min(font * 21, maxStampW);
     const stampX = width - padRight - stampW;
+    const stampFont = Math.min(font * 0.95, (stampW - font * 0.8) / (DEMO_DATA_STAMP.length * 0.62));
     parts.push(
       rectEl(stampX, font * 0.4, stampW, font * 1.9, PAINT.stampBg,
         ' rx="' + round2(font * 0.5) + '" stroke="' + PAINT.stampBorder + '" stroke-width="1"')
     );
     parts.push(
-      textEl(stampX + stampW / 2, font * 1.75, DEMO_DATA_STAMP, font * 0.95,
+      textEl(stampX + stampW / 2, font * 1.75, DEMO_DATA_STAMP, stampFont,
         { fill: PAINT.stampText, weight: 700 })
     );
+  }
+
+  // ONE shared Moderate-floor dashed line across the whole plot.
+  const floorY = barAreaBottom - (MODERATE_FLOOR / 100) * barMaxH;
+  if (anyFloor) {
+    parts.push(lineEl(padLeft, floorY, width - padRight, floorY, PAINT.ink,
+      ' stroke-dasharray="4 3" stroke-width="1.5"'));
   }
 
   for (let i = 0; i < days.length; i++) {
     const d = days[i];
     const cx = padLeft + colW * i + colW / 2;
     const colX = padLeft + colW * i;
+    const readingText = d.readingCount > 1 ? ', ' + d.readingCount + ' readings' : '';
     const colLabel =
       'Cycle day ' + d.cycleDay + (d.isToday ? ' (today)' : '') +
       '. Risk ' + d.score + ' out of 100, ' + d.band + ' band' +
       (d.floorApplied ? ', Moderate floor applied' : '') +
       '. Cold sensitivity ' + d.sensitivityPct + ' percent' +
       '. Air ' + d.tempF + ' F' +
-      (d.hasLog ? '. Logged: ' + d.symptom + ' (' + SEVERITY_LABEL[d.severity] + ')' : '. No logged entry');
+      (d.hasLog ? '. Logged: ' + d.symptom + ' (' + SEVERITY_LABEL[d.severity] + ')' + readingText : '. No logged entry');
 
     parts.push('<g>');
     parts.push('<title>' + escapeHtml(colLabel) + '</title>');
@@ -262,22 +315,23 @@ export function buildSevenDayStrip(model, options = {}) {
         PAINT.window, ' rx="' + round2(font * 0.4) + '"'));
     }
 
-    // Cycle day badge.
+    // Cycle day badge. Narrow columns drop the "Day" prefix so captions
+    // never collide.
     const badgeW = colW - font * 0.8;
     const badgeFill = d.isToday ? 'var(--plum-fill, #6b2a4e)' : 'var(--sunken, #f4ece6)';
     const badgeText = d.isToday ? 'var(--on-plum, #fffaf7)' : PAINT.ink;
     parts.push(rectEl(cx - badgeW / 2, padTop, badgeW, font * 1.7, badgeFill,
       ' rx="' + round2(font * 0.5) + '"'));
-    parts.push(textEl(cx, padTop + font * 1.25, 'Day ' + d.cycleDay, font * 0.95,
+    parts.push(textEl(cx, padTop + font * 1.25, narrow ? String(d.cycleDay) : 'Day ' + d.cycleDay, font * 0.95,
       { fill: badgeText, weight: d.isToday ? 700 : 600 }));
 
-    // Acute-window tag.
-    if (d.acuteWindow) {
+    // Acute-window tag (dropped on narrow columns; the highlight remains).
+    if (d.acuteWindow && !narrow) {
       parts.push(textEl(cx, padTop + font * 3.0, 'acute', font * 0.8, { fill: PAINT.muted, weight: 600 }));
     }
 
     // Planned ambient air temperature label.
-    parts.push(textEl(cx, padTop + font * (d.acuteWindow ? 4.4 : 3.0), d.tempF + ' F', font * 0.85,
+    parts.push(textEl(cx, padTop + font * (d.acuteWindow && !narrow ? 4.4 : 3.0), d.tempF + ' F', font * 0.85,
       { fill: PAINT.muted }));
 
     // Risk bar (0-100 index) growing up from the baseline.
@@ -291,30 +345,32 @@ export function buildSevenDayStrip(model, options = {}) {
       '<title>' + escapeHtml('Day ' + d.cycleDay + ' risk ' + d.score + ' of 100 (' + d.band + ')') + '</title>'
     );
 
-    // Honest Moderate-floor marker when the oxaliplatin days 1-5 floor applied.
-    if (d.floorApplied) {
-      const floorY = barAreaBottom - (MODERATE_FLOOR / 100) * barMaxH;
-      parts.push(lineEl(barX - font * 0.3, floorY, barX + barW + font * 0.3, floorY, PAINT.ink,
-        ' stroke-dasharray="3 2" stroke-width="1.5"'));
-      parts.push(textEl(cx, floorY - font * 0.35, 'floor', font * 0.72, { fill: PAINT.ink, weight: 700 }));
-    }
-
-    // Score label above the bar.
+    // Score label above the bar. The shared floor line never carries text,
+    // so the score stays readable even when it equals the floor value.
     parts.push(textEl(cx, barY - font * 0.4, String(d.score), font * 0.9, { weight: 700 }));
 
-    // Cold-sensitivity percentage under the baseline.
+    // Cold-sensitivity percentage under the baseline (one shared axis title
+    // below the strip names this row; no per-column word to collide).
     parts.push(textEl(cx, barAreaBottom + font * 1.5, d.sensitivityPct + '%', font * 0.85,
       { fill: PAINT.muted }));
-    parts.push(textEl(cx, barAreaBottom + font * 2.7, 'sensitivity', font * 0.68, { fill: PAINT.muted }));
 
-    // Symptom dot for a logged entry aligned to this column.
-    const dotY = barAreaBottom + font * 4.4;
+    // Symptom dot for logged entries grouped by local date. Multiple
+    // readings on the same date get a ring and a count marker.
+    const dotY = barAreaBottom + font * 3.1;
     if (d.hasLog) {
       parts.push(
         '<circle cx="' + round2(cx) + '" cy="' + round2(dotY) + '" r="' + round2(font * 0.42) +
         '" fill="' + SEVERITY_FILL[d.severity] + '" stroke="' + PAINT.surface + '" stroke-width="1.5">' +
-        '<title>' + escapeHtml('Day ' + d.cycleDay + ' logged: ' + d.symptom) + '</title></circle>'
+        '<title>' + escapeHtml('Day ' + d.cycleDay + ' logged: ' + d.symptom + readingText) + '</title></circle>'
       );
+      if (d.readingCount > 1) {
+        parts.push(
+          '<circle cx="' + round2(cx) + '" cy="' + round2(dotY) + '" r="' + round2(font * 0.72) +
+          '" fill="none" stroke="' + SEVERITY_FILL[d.severity] + '" stroke-width="1.5"/>'
+        );
+        parts.push(textEl(cx + font * 0.95, dotY + font * 0.3, 'x' + d.readingCount, font * 0.7,
+          { anchor: 'start', fill: PAINT.muted, weight: 700 }));
+      }
     } else {
       parts.push(
         '<circle cx="' + round2(cx) + '" cy="' + round2(dotY) + '" r="' + round2(font * 0.42) +
@@ -325,6 +381,14 @@ export function buildSevenDayStrip(model, options = {}) {
 
     parts.push('</g>');
   }
+
+  // One shared axis title below the strip, in its own band clear of the
+  // symptom dots and reading-count markers.
+  parts.push(
+    textEl(padLeft, height - font * 0.5,
+      'Bars: risk 0-100. Row below bars: cold sensitivity %. Dots: logged symptoms by local date (ring = multiple readings).',
+      font * 0.72, { anchor: 'start', fill: PAINT.muted })
+  );
 
   parts.push('</svg>');
   return parts.join('');
@@ -361,8 +425,9 @@ export function buildSevenDayCaption(model) {
   if (model.hasAnyLog) {
     const logged = days.filter((d) => d.hasLog);
     lines.push(
-      'Logged symptoms aligned by recency: ' +
-      logged.map((d) => 'day ' + d.cycleDay + ' ' + d.symptom).join('; ') + '.'
+      'Logged symptoms grouped by actual local date (highest severity kept per day): ' +
+      logged.map((d) => 'day ' + d.cycleDay + ' ' + d.symptom +
+        (d.readingCount > 1 ? ' (' + d.readingCount + ' readings)' : '')).join('; ') + '.'
     );
   } else {
     lines.push('No caregiver log entries in the last 7 days.');

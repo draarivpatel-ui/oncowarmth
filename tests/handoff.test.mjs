@@ -317,7 +317,7 @@ test('handoff regimen: oxaliplatin day 3 shows cold-avoidance callout', () => {
   assert.equal(info.coldGuidance.length, 3);
   const guidance = info.coldGuidance.join(' ').toLowerCase();
   assert.ok(guidance.includes('cold drinks'));
-  assert.ok(guidance.includes('cold or refrigerated food'));
+  assert.ok(guidance.includes('perishable food'));
   assert.ok(guidance.includes('bare metal'));
 });
 
@@ -781,7 +781,7 @@ test('handoff model: counts urgent entries across the full log, not just 24h', (
   assert.equal(model.allLoggedUrgentCount, 1);
 });
 
-test('handoff text: warns about urgent entries across the full log', () => {
+test('handoff text: historical urgent entries are listed for reference without a current call instruction', () => {
   const log = [
     {
       timestamp: '2020-01-01T00:00:00.000Z',
@@ -793,5 +793,6 @@ test('handoff text: warns about urgent entries across the full log', () => {
     }
   ];
   const text = buildShiftHandoffText(baseState({ logEntries: log }));
-  assert.ok(text.includes('urgent log entry exists across the full log'));
+  assert.ok(text.includes('1 historical (older than 24h) urgent entry'));
+  assert.ok(text.includes('no current call instruction'));
 });

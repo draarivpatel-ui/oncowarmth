@@ -43,6 +43,9 @@
   /* Urgent */
   --alert: #8f1534;
   --on-alert: #fff8f6;
+  /* Ring/graphic variant of the alert color that meets the WCAG non-text
+     contrast benchmark of 3:1 against both theme surfaces (P1 #21). */
+  --alert-ring: #8f1534;
 
   /* Chart series */
   --series-cold: #b8481c;
@@ -94,6 +97,9 @@
 
   --alert: #ab2349;
   --on-alert: #fff5f3;
+  /* Lightened ring color: #ab2349 is only 2.27:1 against the dark surface,
+     below the 3:1 non-text benchmark; #ff8fa3 reaches about 7:1 (P1 #21). */
+  --alert-ring: #ff8fa3;
 
   --series-cold: #de7440;
   --series-blood: #a55fae;
@@ -1104,6 +1110,7 @@ input[type='range'] {
   border-bottom: 1px solid var(--rule);
   text-align: left;
   vertical-align: bottom;
+  overflow-wrap: anywhere;
 }
 
 .component-table th,
@@ -1625,6 +1632,10 @@ input[type='range'] {
   border-bottom: 1px solid var(--rule);
   text-align: left;
   vertical-align: top;
+  /* P1 #22: long unbroken notes (140+ characters) wrap inside cells instead
+     of expanding the document far past the viewport. */
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .handoff-log-table th {
@@ -1673,11 +1684,97 @@ input[type='range'] {
 
 .handoff-checkbox {
   flex: none;
-  width: 1.1rem;
-  height: 1.1rem;
+  display: inline-block;
+  min-width: 1.6rem;
   margin-top: 0.15rem;
-  border: 2px solid var(--rule-strong);
-  border-radius: 4px;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  font-size: 0.85em;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+
+/* Visible local alert beside the symptom checkboxes (P1 #4). */
+.symptom-local-alert {
+  margin: 0.5rem 0 0;
+  padding: 0.6rem 0.8rem;
+  border: 2px solid var(--alert);
+  border-radius: var(--radius-small);
+  background: var(--tint-high);
+  color: var(--text-high);
+  font-weight: 600;
+}
+
+/* Explicit storage failure warning (P1 #24). */
+.storage-warning {
+  border: 2px solid var(--tone-moderate);
+  background: var(--tint-moderate);
+  color: var(--text-moderate);
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radius-small);
+  font-weight: 600;
+}
+
+/* Per-entry provenance tag in the caregiver log (P1 #6). */
+.log-provenance {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+/* Wrapping HTML chart legends (P1 #19, #21): keys wrap instead of clipping
+   outside the SVG on narrow screens. */
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+}
+
+.chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: normal;
+}
+
+.chart-legend-swatch {
+  flex: none;
+  display: inline-block;
+  width: 1.1rem;
+  height: 0.7rem;
+  border-radius: 2px;
+}
+
+.chart-legend-swatch-line {
+  height: 0.25rem;
+}
+
+.chart-legend-swatch-svg {
+  flex: none;
+}
+
+/* ML limitations line that travels with any percentage (P1 #15). */
+.handoff-ml-context {
+  margin: 0.15rem 0;
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+}
+
+/* Boundary and threshold duplicated directly under the safety banner so
+   urgent instructions and disclaimers stay on print page 1 (P1 #25). */
+.handoff-boundary-top,
+.handoff-threshold-top {
+  margin: 0.2rem 0;
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
 }
 
 /* Write-in lines */
@@ -1889,6 +1986,50 @@ input[type='range'] {
   .large-text .scale-band:not(.is-active) {
     color: transparent;
   }
+
+  /* P1 #22: stacked narrow tables. Safety and calibration data stay visible
+     without sideways scrolling at 320px and 390px, even with large text. */
+  .handoff-log-table,
+  .handoff-log-table tbody,
+  .handoff-log-table tr,
+  .handoff-log-table td,
+  .handoff-log-table th,
+  .component-table,
+  .component-table tbody,
+  .component-table tr,
+  .component-table td,
+  .component-table th,
+  .metrics-table,
+  .metrics-table tbody,
+  .metrics-table tr,
+  .metrics-table td,
+  .metrics-table th {
+    display: block;
+    width: 100%;
+  }
+
+  .handoff-log-table tr,
+  .component-table tr,
+  .metrics-table tr {
+    border-bottom: 1px solid var(--rule-strong);
+    padding: 0.35rem 0;
+  }
+
+  .handoff-log-table td,
+  .component-table td,
+  .metrics-table td {
+    border-bottom: none;
+    padding: 0.15rem 0;
+    text-align: left;
+  }
+
+  .component-table td:last-child,
+  .component-table th:last-child,
+  .metrics-table td:not(:first-child),
+  .metrics-table th:not(:first-child) {
+    width: auto;
+    text-align: left;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2074,6 +2215,24 @@ input[type='range'] {
     color-scheme: light !important;
   }
 
+  /* P1 #26: dark-mode print muted colors. The print area re-declares the
+     theme tokens with dark legible ink (>= 7:1 on white and on the flagged
+     row tint), so muted text like #c3b5ba never prints as faint gray. */
+  #print-area {
+    --ink: #1f151c;
+    --ink-muted: #4a3f47;
+    --rule: #b9aab1;
+    --rule-strong: #94828b;
+    --surface: #ffffff;
+    --tint-high: #f5d9e0;
+    --text-high: #7d1234;
+    --alert: #8f1534;
+    --alert-ring: #8f1534;
+    --tone-moderate: #69460b;
+    --tint-moderate: #f6e9cd;
+    --text-moderate: #69460b;
+  }
+
   body > *:not(#print-area) {
     display: none !important;
   }
@@ -2204,6 +2363,14 @@ input[type='range'] {
     color: #69460b;
   }
 
+  #print-area .handoff-safety-hypothermia {
+    border: 3px solid #8f1534;
+  }
+
+  #print-area .handoff-safety-hypothermia .handoff-safety-banner {
+    color: #7d1234;
+  }
+
   #print-area .handoff-safety-clear {
     border: 2px solid #2b807a;
   }
@@ -2227,6 +2394,17 @@ input[type='range'] {
     padding-top: 0.12rem;
     border-top: 1px solid #b9aab1;
     break-inside: avoid;
+  }
+
+  /* P1 #25: the log section may break across pages so overflow rows
+     paginate cleanly to page 2 without shrinking the type, while urgent
+     instructions and disclaimers stay on page 1. */
+  #print-area .handoff-section-log {
+    break-inside: auto;
+  }
+
+  #print-area .handoff-section-log h3 {
+    break-after: avoid;
   }
 
   #print-area .handoff-section h3 {
@@ -2295,7 +2473,22 @@ input[type='range'] {
   }
 
   #print-area .handoff-checkbox {
-    border-color: #94828b;
+    color: #1f151c;
+    font-weight: 700;
+  }
+
+  /* P1 #25: boundary and threshold duplicated under the safety banner. */
+  #print-area .handoff-boundary-top,
+  #print-area .handoff-threshold-top {
+    margin: 0.1rem 0;
+    font-size: 7pt;
+    color: #4a3f47;
+  }
+
+  #print-area .handoff-ml-context {
+    margin: 0.08rem 0;
+    font-size: 7pt;
+    color: #4a3f47;
   }
 
   #print-area .handoff-writein {

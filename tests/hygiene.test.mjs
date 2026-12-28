@@ -91,12 +91,24 @@ test('package.json declares module type and zero dependencies', () => {
   assert.ok(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0);
 });
 
-test('service worker cache names use oncowarmth-v14 and prune older oncowarmth-* caches', () => {
+test('service worker cache names use oncowarmth-v15 and prune older oncowarmth-* caches', () => {
   const sw = readRoot('sw.js');
   assert.ok(sw.includes("const CACHE_SCOPE = 'oncowarmth-'"));
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v14-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v15-shell'"));
   assert.ok(sw.includes('key.startsWith(CACHE_SCOPE) && key !== CACHE_NAME'));
   assert.ok(sw.includes('caches.open(CACHE_NAME).then((cache) =>'));
+});
+
+test('service worker is network-first with a versioned cache fallback (v15 upgrade path)', () => {
+  const sw = readRoot('sw.js');
+  // Network first so returning users revalidate the shell instead of being
+  // served a stale cache-first copy forever.
+  const fetchIndex = sw.indexOf("self.addEventListener('fetch'");
+  const networkIndex = sw.indexOf('fetch(event.request)');
+  const cacheMatchIndex = sw.indexOf('cache.match(event.request, { ignoreSearch: true })');
+  assert.ok(fetchIndex !== -1 && networkIndex !== -1 && cacheMatchIndex !== -1);
+  assert.ok(networkIndex > fetchIndex, 'network fetch must come first');
+  assert.ok(cacheMatchIndex > networkIndex, 'cache fallback must come after the network attempt');
 });
 
 test('service worker passes ignoreSearch to cache.match so parameterized URLs hit cache', () => {
@@ -266,7 +278,8 @@ test('large result panels no longer carry aria-live attributes', () => {
 test('role="alert" triage banners keep the implicit assertive live behavior without the redundant attribute', () => {
   const index = readRoot('index.html');
   const alerts = index.match(/<[^>]*role="alert"[^>]*>/g) || [];
-  assert.equal(alerts.length, 2);
+  // redflag banner, log triage banner, symptom local alert, storage warning
+  assert.equal(alerts.length, 4);
   for (const tag of alerts) {
     assert.ok(!tag.includes('aria-live'), 'role="alert" must not repeat aria-live');
   }
@@ -455,7 +468,7 @@ test('index.html offers the zero-PHI visit summary export buttons', () => {
   assert.ok(index.includes('id="visit-summary-csv"'));
   assert.ok(index.includes('id="visit-summary-json"'));
   assert.ok(index.includes('zero-PHI'));
-  assert.ok(index.includes('never contain names, free-text notes'));
+  assert.ok(index.includes('never contain names or free-text notes'));
 });
 
 test('service worker precaches the trend-sparkline and visit-export modules', () => {

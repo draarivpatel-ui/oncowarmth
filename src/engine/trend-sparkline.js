@@ -231,6 +231,9 @@ export function buildTrendPrintLine(model) {
 
 // Theme-aware paint tokens with light-theme fallbacks. Every color pair
 // meets WCAG AA (4.5:1 for text, 3:1 for graphical objects) in both themes.
+// The urgent ring uses the dedicated --alert-ring token (P1 #21): the plain
+// --alert color is only 2.27:1 against the dark surface, below the WCAG
+// non-text contrast benchmark of 3:1 for meaningful graphics.
 const PAINT = {
   ink: 'var(--ink, #2d1f2a)',
   muted: 'var(--ink-muted, #64525d)',
@@ -242,7 +245,7 @@ const PAINT = {
   coldFlag: 'var(--tone-moderate, #c08a1e)',
   coldFlagBg: 'var(--tint-moderate, #f5e8d0)',
   feverFlag: 'var(--tone-high, #96193f)',
-  urgentFlag: 'var(--alert, #8f1534)',
+  urgentFlag: 'var(--alert-ring, #8f1534)',
   seriesLine: 'var(--series-air, #2b807a)',
   stampText: 'var(--text-high, #7d1234)',
   stampBg: 'var(--tint-high, #f5d9e0)',
@@ -272,11 +275,11 @@ function svgText(x, y, content, size, options = {}) {
   return el;
 }
 
-// Render the model as a live SVG DOM element built entirely with
-// createElementNS and textContent. No unsafe markup injection is used
-// anywhere. Returns
-// the root <svg> element, or a <p> empty-state element when there are no
-// points in the window.
+// Render the model as a live DOM built entirely with createElementNS and
+// textContent. No unsafe markup injection is used anywhere. Returns a
+// wrapper <div> containing the root <svg> element plus a wrapping HTML
+// legend, or a <p> empty-state element when there are no points in the
+// window.
 //
 // options: { width, height, fontSize, title }
 export function renderTrendSparklineDom(model, options = {}) {
@@ -548,69 +551,57 @@ export function renderTrendSparklineDom(model, options = {}) {
     })
   );
 
-  // Legend row beneath the chart explaining the shape encoding.
-  const legendY = padTop + plotH + font * 1.8;
+  // Wrapping HTML legend (P1 #21): the shape key lives outside the SVG in a
+  // flex-wrap row, so the fever and urgent keys never clip on 320/390px
+  // screens. Each swatch is a tiny inline SVG built with createElementNS.
+  const wrap = document.createElement('div');
+  wrap.className = 'trend-sparkline-wrap';
+  wrap.appendChild(svg);
+
+  const legend = document.createElement('div');
+  legend.className = 'chart-legend trend-sparkline-legend';
   const legendItems = [
     { shape: 'circle', label: 'normal reading', fill: PAINT.seriesLine },
     { shape: 'diamond', label: 'cold exposure', fill: PAINT.coldFlag },
     { shape: 'triangle', label: 'fever spike (100.4 F+)', fill: PAINT.feverFlag },
     { shape: 'ring', label: 'urgent entry', fill: PAINT.urgentFlag }
   ];
-  let lx = padLeft;
   for (const item of legendItems) {
-    const ly = legendY;
-    if (item.shape === 'circle') {
-      svg.appendChild(
-        svgEl('circle', {
-          cx: Math.round((lx + font * 0.4) * 100) / 100,
-          cy: Math.round(ly * 100) / 100,
-          r: Math.round(font * 0.35 * 100) / 100,
-          fill: item.fill
-        })
-      );
-    } else if (item.shape === 'diamond') {
-      const dx = lx + font * 0.4;
-      const dr = font * 0.45;
-      svg.appendChild(
-        svgEl('polygon', {
-          points:
-            Math.round(dx * 100) / 100 + ',' + Math.round((ly - dr) * 100) / 100 + ' ' +
-            Math.round((dx + dr) * 100) / 100 + ',' + Math.round(ly * 100) / 100 + ' ' +
-            Math.round(dx * 100) / 100 + ',' + Math.round((ly + dr) * 100) / 100 + ' ' +
-            Math.round((dx - dr) * 100) / 100 + ',' + Math.round(ly * 100) / 100,
-          fill: item.fill
-        })
-      );
-    } else if (item.shape === 'triangle') {
-      const tx = lx + font * 0.4;
-      const tr = font * 0.45;
-      svg.appendChild(
-        svgEl('polygon', {
-          points:
-            Math.round(tx * 100) / 100 + ',' + Math.round((ly - tr) * 100) / 100 + ' ' +
-            Math.round((tx - tr) * 100) / 100 + ',' + Math.round((ly + tr * 0.8) * 100) / 100 + ' ' +
-            Math.round((tx + tr) * 100) / 100 + ',' + Math.round((ly + tr * 0.8) * 100) / 100,
-          fill: item.fill
-        })
-      );
-    } else {
-      svg.appendChild(
-        svgEl('circle', {
-          cx: Math.round((lx + font * 0.4) * 100) / 100,
-          cy: Math.round(ly * 100) / 100,
-          r: Math.round(font * 0.35 * 100) / 100,
-          fill: 'none',
-          stroke: item.fill,
-          'stroke-width': 2
-        })
-      );
-    }
-    const labelEl = svgText(lx + font * 1.1, ly + font * 0.35, item.label, font * 0.8, {
-      fill: PAINT.muted
+    const entry = document.createElement('span');
+    entry.className = 'chart-legend-item';
+    const swatch = svgEl('svg', {
+      width: Math.round(font * 1.2),
+      height: Math.round(font * 1.2),
+      viewBox: '0 0 12 12',
+      'aria-hidden': 'true',
+      class: 'chart-legend-swatch-svg'
     });
-    svg.appendChild(labelEl);
-    lx += font * 1.1 + item.label.length * font * 0.5 + font * 1.6;
+    const c = 6;
+    const r = 4;
+    if (item.shape === 'circle') {
+      swatch.appendChild(svgEl('circle', { cx: c, cy: c, r: r, fill: item.fill }));
+    } else if (item.shape === 'diamond') {
+      swatch.appendChild(svgEl('polygon', {
+        points: c + ',' + (c - r) + ' ' + (c + r) + ',' + c + ' ' + c + ',' + (c + r) + ' ' + (c - r) + ',' + c,
+        fill: item.fill
+      }));
+    } else if (item.shape === 'triangle') {
+      swatch.appendChild(svgEl('polygon', {
+        points: c + ',' + (c - r) + ' ' + (c - r) + ',' + (c + r * 0.8) + ' ' + (c + r) + ',' + (c + r * 0.8),
+        fill: item.fill
+      }));
+    } else {
+      swatch.appendChild(svgEl('circle', {
+        cx: c, cy: c, r: r - 1, fill: 'none', stroke: item.fill, 'stroke-width': 2
+      }));
+    }
+    entry.appendChild(swatch);
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = item.label;
+    entry.appendChild(labelSpan);
+    legend.appendChild(entry);
   }
+  wrap.appendChild(legend);
 
-  return svg;
+  return wrap;
 }

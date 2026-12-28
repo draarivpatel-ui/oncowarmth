@@ -36,6 +36,21 @@ export function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
+// Cycle day normalization shared by every view (P1 #7). An invalid or
+// out-of-range cycle day (for example 0) clamps to day 1 consistently across
+// the thermal risk engine, the quick reference, and the handoff, so no view
+// silently disagrees with another.
+export function clampCycleDay(value, max = 28) {
+  const n = Number.isFinite(value) ? Math.round(value) : 1;
+  return clamp(n, 1, max);
+}
+
+// Cycle count normalization: invalid or below 1 clamps to cycle 1.
+export function clampCycleCount(value) {
+  const n = Number.isFinite(value) ? Math.round(value) : 1;
+  return clamp(n, 1, 24);
+}
+
 export function round1(value) {
   return Math.round(value * 10) / 10;
 }
@@ -192,8 +207,8 @@ export const COMPONENT_MAX = {
 export function computeThermalRisk(input) {
   const tempF = Number.isFinite(input.tempF) ? input.tempF : 40;
   const windMph = Number.isFinite(input.windMph) ? Math.max(input.windMph, 0) : 5;
-  const cycleDay = Number.isFinite(input.cycleDay) ? input.cycleDay : 1;
-  const cycleCount = Number.isFinite(input.cycleCount) ? input.cycleCount : 1;
+  const cycleDay = clampCycleDay(input.cycleDay);
+  const cycleCount = clampCycleCount(input.cycleCount);
   const exposureMinutes = Number.isFinite(input.exposureMinutes) ? Math.max(input.exposureMinutes, 0) : 30;
   const regimen = normalizeRegimen(input.regimen);
   const contacts = input.contacts || {};
@@ -274,7 +289,7 @@ export function protectionActions(result) {
   // is always shown, even when the matching contact boxes are unticked.
   if (regimen === 'oxaliplatin' && day <= OXALIPLATIN_ACUTE_MAX_DAY) {
     actions.push('Avoid cold drinks and iced beverages during the oxaliplatin acute window (cycle days 1 to 5), even if you feel fine.');
-    actions.push('Let cold or refrigerated food warm toward room temperature before eating during cycle days 1 to 5 after oxaliplatin.');
+    actions.push('Keep perishable food refrigerated until preparation during cycle days 1 to 5 after oxaliplatin; use insulated gloves or a cloth barrier for brief cold handling and ask your care team about safe food preparation.');
     actions.push('Protect bare metal contact (doorknobs, steering wheels, cart handles) with gloves or a cloth barrier during cycle days 1 to 5 after oxaliplatin.');
   }
   if (c.windChill.points >= 12 || result.windChillF <= 35) {

@@ -712,7 +712,7 @@ test('oxaliplatin days 1 to 5 always show cold-drink, cold-food, and bare-metal 
   const r = computeThermalRisk({ ...WARM_CALM, regimen: 'oxaliplatin' });
   const text = r.actions.join(' ').toLowerCase();
   assert.ok(text.includes('cold drinks'), 'cold-drink guidance missing');
-  assert.ok(text.includes('cold or refrigerated food'), 'cold-food guidance missing');
+  assert.ok(text.includes('perishable food'), 'cold-food guidance missing');
   assert.ok(text.includes('bare metal'), 'bare-metal guidance missing');
 });
 

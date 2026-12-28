@@ -21,7 +21,7 @@ import {
   EMERGENCY_911_FLAGS,
   RED_FLAG_DEFS
 } from './neutropenia.js';
-import { OXALIPLATIN_ACUTE_MAX_DAY, normalizeRegimen } from './thermal-risk.js';
+import { OXALIPLATIN_ACUTE_MAX_DAY, normalizeRegimen, clampCycleDay } from './thermal-risk.js';
 import { BOUNDARY_SHORT, DEMO_DATA_STAMP, escapeHtml } from './export.js';
 
 export const QUICK_REF_LANG_KEY = 'oncowarmth-quick-ref-lang';
@@ -73,7 +73,7 @@ export const QUICK_REFERENCE_CONTENT = {
     oxaliplatinAcuteHeading: 'Oxaliplatin acute window (cycle days 1 to 5)',
     oxaliplatinAcuteItems: [
       'Avoid cold drinks and iced beverages, even if you feel fine',
-      'Let refrigerated or frozen food warm toward room temperature before eating',
+      'Keep perishable food refrigerated until preparation; use insulated handling and ask your care team about safe food preparation',
       'Protect bare metal contact with gloves or a cloth barrier'
     ],
     generalColdHeading: 'Everyday cold safety',
@@ -84,6 +84,12 @@ export const QUICK_REFERENCE_CONTENT = {
       'Keep a warm blanket and extra layers nearby in the evening'
     ],
     nonOxaliplatinNote: 'Cold-sensitivity guidance on this card is tailored to oxaliplatin. If the regimen is not oxaliplatin, follow your care team\'s specific instructions.',
+    // Real localized instructions for the print call sheet (P2): the print
+    // line carries actual emergency actions, not just a language marker.
+    printEmergencyLine:
+      'Call 911 first for trouble breathing, new confusion, chest pain, or bleeding; call the oncology line now for fever 100.4 F (38.0 C) or higher, shaking chills, or persistent vomiting. Do not take fever reducers before calling',
+    printAcuteLine:
+      'acute window days 1 to 5: avoid cold drinks and keep perishable food refrigerated until preparation',
     boundaryHeading: 'Educational use only',
     boundaryText: BOUNDARY_SHORT,
     feverThresholdLabel: 'Fever threshold',
@@ -111,7 +117,7 @@ export const QUICK_REFERENCE_CONTENT = {
     oxaliplatinAcuteHeading: 'Ventana aguda de oxaliplatino (días 1 a 5 del ciclo)',
     oxaliplatinAcuteItems: [
       'Evite bebidas frías y con hielo, incluso si se siente bien',
-      'Deje que la comida refrigerada o congelada se caliente a temperatura ambiente antes de comer',
+      'Mantenga los alimentos perecederos refrigerados hasta la preparación; use guantes aislantes y consulte a su equipo de atención sobre la preparación segura de alimentos',
       'Proteja el contacto con metal desnudo con guantes o un paño'
     ],
     generalColdHeading: 'Seguridad cotidiana ante el frío',
@@ -122,6 +128,10 @@ export const QUICK_REFERENCE_CONTENT = {
       'Tenga una manta caliente y capas extra cerca en la noche'
     ],
     nonOxaliplatinNote: 'La guía de sensibilidad al frío en esta tarjeta es para oxaliplatino. Si el régimen no es oxaliplatino, siga las instrucciones específicas de su equipo de atención.',
+    printEmergencyLine:
+      'Llame al 911 primero ante dificultad para respirar, confusión nueva, dolor de pecho o sangrado; llame a la línea de oncología ahora si hay fiebre de 100.4 F (38.0 C) o más, escalofríos intensos o vómitos persistentes. No tome reductores de fiebre antes de llamar',
+    printAcuteLine:
+      'ventana aguda días 1 a 5: evite bebidas frías y mantenga los alimentos perecederos refrigerados hasta la preparación',
     boundaryHeading: 'Solo para uso educativo',
     boundaryText: 'Solo uso educativo. No es un dispositivo médico ni una herramienta de diagnóstico. Nunca reemplaza a su equipo de oncología.',
     feverThresholdLabel: 'Umbral de fiebre',
@@ -152,7 +162,9 @@ export function buildQuickReferenceModel(config = {}) {
   const lang = normalizeLang(config.lang);
   const content = QUICK_REFERENCE_CONTENT[lang];
   const regimen = normalizeRegimen(config.regimen);
-  const cycleDay = Number.isFinite(config.cycleDay) ? config.cycleDay : 1;
+  // Invalid cycle days (for example 0) clamp to day 1 consistently with the
+  // thermal engine and the handoff (P1 #7).
+  const cycleDay = clampCycleDay(config.cycleDay);
   const demoData = Boolean(config.demoData);
 
   const isOxaliplatin = regimen === 'oxaliplatin';
@@ -232,6 +244,9 @@ export function renderQuickReferenceDom(model, doc) {
   }
   const c = model.content;
   const root = el(documentRef, 'div', 'quick-ref-card');
+  // Language of parts (P2): the card declares its actual language so screen
+  // readers switch pronunciation for the Spanish card.
+  root.setAttribute('lang', model.lang);
 
   // Header row: title and language switch button
   const header = el(documentRef, 'div', 'quick-ref-header');
@@ -353,14 +368,15 @@ export function buildQuickReferencePrintHtml(model) {
   return parts.join('\n');
 }
 
-// Compact one-line print summary for tight one-page parity. Returns a single
-// short line string suitable for appending to the call sheet. Kept minimal so
-// the Caregiver Call Sheet stays strictly one page on US Letter and A4.
+// Compact print summary for the call sheet. Carries REAL localized
+// emergency instructions in the active language (P2), not just a language
+// marker, plus the acute-window line when applicable and the demo stamp.
 export function buildQuickReferencePrintLine(model) {
+  const c = model.content;
   const langTag = model.lang === 'es' ? 'ES' : 'EN';
-  const segments = ['Quick ref ' + langTag];
+  const segments = ['Quick ref ' + langTag + ': ' + c.printEmergencyLine];
   if (model.showOxaliplatinAcute) {
-    segments.push('acute window');
+    segments.push(c.printAcuteLine);
   }
   if (model.demoData && model.demoDataStamp) {
     segments.push(model.demoDataStamp);
