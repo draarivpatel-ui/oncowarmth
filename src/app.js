@@ -105,6 +105,16 @@ import {
   quickRefToggleLabel,
   QUICK_REF_LANG_KEY
 } from './engine/quick-reference.js';
+import {
+  TRAJECTORY_COPY,
+  DRILL_SCENARIOS,
+  DRILL_ACTIONS,
+  buildTrajectoryModel,
+  buildDrillModel,
+  getScenario,
+  normalizeDisplayUnit
+} from './engine/trajectory-drill.js';
+import { renderTrajectoryChart, renderLivePanel, renderDrillPanel } from './trajectory-view.js';
 import { buildLineChart, buildRiskGauge, buildCycleRibbon } from './charts.js';
 import {
   loadLogWithReport,
@@ -135,6 +145,11 @@ const state = {
   checklistMask: 0,
   timelineCycle: 1,
   quickRefLang: 'en',
+  // Practice drill position, in memory only: { id, step, action } or null.
+  // It is never saved and never feeds the log or the triage resolver.
+  drill: null,
+  // Unit picked on the trajectory card; null follows the planner's selector.
+  trajectoryUnit: null,
   demoStep: -1,
   freshPreset: false
 };
@@ -1206,7 +1221,10 @@ function renderImpactHero(inputs) {
     '</dl>' +
     '</div>' +
     '</div>' +
-    '<p class="hero-actions"><a class="btn btn-primary" href="#log-section" id="log-jump">Log a symptom</a></p>' +
+    '<p class="hero-actions"><a class="btn btn-primary" href="#log-section" id="log-jump">Log a symptom</a>' +
+    // Offered only when nothing is urgent, so it never competes with a call.
+    (urgent ? '' : ' <a class="btn" href="#trajectory-section" id="practice-jump">Practice an escalation</a>') +
+    '</p>' +
     '<div class="impact-cycle">' +
     '<div class="cycle-text"><h3>' + escapeHtml(cycleTitle) + '</h3><p>' + escapeHtml(cycleText) + '</p>' +
     '<p class="cycle-note">' + escapeHtml(cycleNote) + '</p></div>' +
@@ -1443,6 +1461,7 @@ function renderAll() {
   renderSymptomLocalAlert(inputs);
   renderHandoff();
   renderQuickReference();
+  refreshTrajectory();
 }
 
 // The single polite live region. It is rewritten only when the concise
@@ -1941,6 +1960,151 @@ function handleQuickRefLangToggle() {
   state.quickRefLang = state.quickRefLang === 'en' ? 'es' : 'en';
   savePreference(QUICK_REF_LANG_KEY, state.quickRefLang);
   renderQuickReference();
+  renderTrajectory();
+}
+
+// ---------- 12-Hour Trajectory and Caregiver Escalation Drill ----------
+
+// Read-only view of the log plus an in-memory practice sandbox. Nothing here
+// saves, adds, or edits a log entry, and practice never calls renderAll.
+
+let trajectoryChart = null;
+
+function trajectoryUnit() {
+  return normalizeDisplayUnit(state.trajectoryUnit || fieldValue('#input-oral-temp-unit'));
+}
+
+// A real alert pauses practice, so a practice instruction can never sit
+// beside a real one. An untouched demo persona is not a real alert, but any
+// logged alert always is.
+function realAlertActive() {
+  const urgent = state.urgentState;
+  return Boolean(urgent && urgent.urgent && (urgent.logUrgent || !isDemoData()));
+}
+
+function drawTrajectoryChart() {
+  const holder = $('#traj-chart');
+  if (!holder || !trajectoryChart) {
+    return;
+  }
+  const size = chartSize(holder, 24);
+  holder.textContent = '';
+  holder.appendChild(
+    renderTrajectoryChart(document, trajectoryChart.model, {
+      width: size.width,
+      fontSize: size.fontSize,
+      lang: state.quickRefLang,
+      unit: trajectoryUnit(),
+      reveal: trajectoryChart.reveal,
+      emergencyActive: Boolean(state.urgentState && state.urgentState.tier === TIER_911)
+    })
+  );
+}
+
+function renderTrajectory() {
+  const container = $('#traj-panel');
+  if (!container) {
+    return;
+  }
+  const lang = state.quickRefLang;
+  const unit = trajectoryUnit();
+  const copy = TRAJECTORY_COPY[lang];
+  const paused = realAlertActive();
+  if (paused) {
+    state.drill = null;
+  }
+
+  const section = $('#trajectory-section');
+  section.setAttribute('lang', lang);
+  $('#trajectory-heading-text').textContent = copy.heading;
+  $('#traj-practice-label').textContent = copy.practiceHeading;
+  const langToggle = $('#traj-lang-toggle');
+  langToggle.textContent = copy.langToggle;
+  langToggle.setAttribute('lang', lang === 'es' ? 'en' : 'es');
+  $('#traj-unit-toggle').textContent = copy.unitToggle[unit];
+  for (const scenario of DRILL_SCENARIOS) {
+    const btn = $('#traj-case-' + scenario.id);
+    btn.textContent = copy.scenarios[scenario.id].button;
+    btn.setAttribute('aria-pressed', state.drill && state.drill.id === scenario.id ? 'true' : 'false');
+    btn.disabled = paused;
+  }
+
+  let panel;
+  if (state.drill) {
+    const rendered = renderDrillPanel(document, { drill: state.drill, lang, unit });
+    panel = rendered.panel;
+    trajectoryChart = { model: rendered.model, reveal: rendered.reveal };
+  } else {
+    const oral = (state.inputs || readInputs()).symptoms;
+    const model = buildTrajectoryModel({
+      logEntries: state.log,
+      now: Date.now(),
+      planner: { tempF: oral.tempF, demo: isDemoData() }
+    });
+    panel = renderLivePanel(document, {
+      model,
+      resolved: state.urgentState,
+      lang,
+      unit,
+      paused,
+      formatTime: (ms) =>
+        new Date(ms).toLocaleTimeString(lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit' })
+    });
+    trajectoryChart = { model, reveal: true };
+  }
+  container.textContent = '';
+  container.appendChild(panel);
+  drawTrajectoryChart();
+}
+
+// Called after every app-wide render. An open practice case is left alone, so
+// planner edits never move focus, unless a real alert has just become active.
+function refreshTrajectory() {
+  if (state.drill && !realAlertActive()) {
+    return;
+  }
+  renderTrajectory();
+}
+
+function focusById(id) {
+  const target = document.getElementById(id);
+  if (target) {
+    target.focus();
+  }
+}
+
+function startDrill(id) {
+  if (!getScenario(id) || realAlertActive()) {
+    return;
+  }
+  state.drill = { id, step: 1, action: null };
+  renderTrajectory();
+  focusById('traj-step');
+}
+
+function handleDrillClick(event) {
+  const btn = event.target && event.target.closest ? event.target.closest('button') : null;
+  if (!btn || !state.drill) {
+    return;
+  }
+  const action = btn.getAttribute('data-drill-action');
+  const command = btn.getAttribute('data-drill');
+  if (DRILL_ACTIONS.includes(action) && buildDrillModel(state.drill.id, state.drill.step).isLastStep) {
+    state.drill = { ...state.drill, action };
+    renderTrajectory();
+    focusById('traj-feedback-title');
+  } else if (command === 'next') {
+    state.drill = { ...state.drill, step: state.drill.step + 1 };
+    renderTrajectory();
+    focusById('traj-step');
+  } else if (command === 'restart') {
+    startDrill(state.drill.id);
+  } else if (command === 'exit') {
+    const id = state.drill.id;
+    state.drill = null;
+    renderTrajectory();
+    focusById('traj-case-' + id);
+  }
 }
 
 function fillHandoffPrintArea() {
@@ -2316,6 +2480,7 @@ function bindEvents() {
       renderSevenDayStrip();
       renderCycleTimeline();
       renderTrendSparkline();
+      drawTrajectoryChart();
       savePreference(LARGE_TEXT_KEY, on ? 'on' : 'off');
     });
   }
@@ -2327,6 +2492,7 @@ function bindEvents() {
       renderSevenDayStrip();
       renderCycleTimeline();
       renderTrendSparkline();
+      drawTrajectoryChart();
     }, 120);
   });
   // Printing from the browser menu gets the same document as the last
@@ -2437,6 +2603,27 @@ function bindEvents() {
   const quickRefToggleBtn = $('#quick-ref-lang-toggle');
   if (quickRefToggleBtn) {
     quickRefToggleBtn.addEventListener('click', handleQuickRefLangToggle);
+  }
+  const trajLangBtn = $('#traj-lang-toggle');
+  if (trajLangBtn) {
+    trajLangBtn.addEventListener('click', handleQuickRefLangToggle);
+  }
+  const trajUnitBtn = $('#traj-unit-toggle');
+  if (trajUnitBtn) {
+    trajUnitBtn.addEventListener('click', () => {
+      state.trajectoryUnit = trajectoryUnit() === 'F' ? 'C' : 'F';
+      renderTrajectory();
+    });
+  }
+  for (const scenario of DRILL_SCENARIOS) {
+    const btn = $('#traj-case-' + scenario.id);
+    if (btn) {
+      btn.addEventListener('click', () => startDrill(scenario.id));
+    }
+  }
+  const trajPanel = $('#traj-panel');
+  if (trajPanel) {
+    trajPanel.addEventListener('click', handleDrillClick);
   }
   // Readiness checklist checkboxes are re-rendered on every state change, so
   // bind by delegation on the stable zones container.

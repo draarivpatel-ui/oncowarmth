@@ -569,15 +569,15 @@ test('P1-8: quick reference print segments carry real localized emergency instru
 
 // ---------- SW cache bump ----------
 
-test('v16: service worker cache is oncowarmth-v18-shell', () => {
+test('v16: service worker cache is oncowarmth-v19-shell', () => {
   const sw = readRoot('sw.js');
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v18-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v19-shell'"));
   assert.ok(!sw.includes("const CACHE_NAME = 'oncowarmth-v17-shell'"));
 });
 
-test('v16: check script verifies oncowarmth-v18 cache prefix', () => {
+test('v16: check script verifies oncowarmth-v19 cache prefix', () => {
   const check = readRoot('scripts/check.mjs');
-  assert.ok(check.includes('oncowarmth-v18'));
+  assert.ok(check.includes('oncowarmth-v19'));
 });
 
 // ---------- v18 F1: hypothermia + oncology flags surface both warnings ----------

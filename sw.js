@@ -1,16 +1,16 @@
 // OncoWarmth service worker. Scoped cache names use the "oncowarmth-" namespace;
-// active cache is "oncowarmth-v18-shell" and older "oncowarmth-*" caches are pruned on activate.
+// active cache is "oncowarmth-v19-shell" and older "oncowarmth-*" caches are pruned on activate.
 // The app shell is precached so the entire experience works offline after first load.
 //
 // v18 upgrade path (v17, P1 audit fixes): fetches are NETWORK-FIRST with a
 // cache fallback, so a returning user picking up the new worker revalidates
 // every shell file against the network instead of being served the stale
 // cache-first shell forever. Offline reloads still resolve from the
-// versioned "oncowarmth-v18-shell" cache, and successful network responses
+// versioned "oncowarmth-v19-shell" cache, and successful network responses
 // refresh the cache in the background.
 
 const CACHE_SCOPE = 'oncowarmth-';
-const CACHE_NAME = 'oncowarmth-v18-shell';
+const CACHE_NAME = 'oncowarmth-v19-shell';
 
 const APP_SHELL = [
   './',
@@ -22,6 +22,7 @@ const APP_SHELL = [
   './src/app.js',
   './src/charts.js',
   './src/storage.js',
+  './src/trajectory-view.js',
   './src/engine/prng.js',
   './src/engine/thermal-risk.js',
   './src/engine/temperature.js',
@@ -36,7 +37,8 @@ const APP_SHELL = [
   './src/engine/cycle-timeline.js',
   './src/engine/trend-sparkline.js',
   './src/engine/visit-export.js',
-  './src/engine/quick-reference.js'
+  './src/engine/quick-reference.js',
+  './src/engine/trajectory-drill.js'
 ];
 
 self.addEventListener('install', (event) => {

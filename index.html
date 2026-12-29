@@ -285,6 +285,21 @@
       </div>
       <div id="quick-ref-card" class="quick-ref-card-container"></div>
     </section>
+
+    <section id="trajectory-section" class="card" lang="en" aria-labelledby="trajectory-heading">
+      <h2 id="trajectory-heading"><span class="step-number">11</span> <span id="trajectory-heading-text">12-Hour Temperature Trajectory and Caregiver Escalation Drill</span></h2>
+      <div class="traj-toolbar">
+        <button type="button" id="traj-lang-toggle" class="btn btn-ghost" lang="es">Ver en español</button>
+        <button type="button" id="traj-unit-toggle" class="btn btn-ghost">Show in Celsius</button>
+      </div>
+      <div class="traj-cases" role="group" aria-labelledby="traj-practice-label">
+        <p id="traj-practice-label" class="traj-practice-label">Practice scenarios</p>
+        <button type="button" id="traj-case-climb" class="btn traj-case" aria-pressed="false">Case A: a slow climb</button>
+        <button type="button" id="traj-case-cold" class="btn traj-case" aria-pressed="false">Case B: a cold reading</button>
+        <button type="button" id="traj-case-override" class="btn traj-case" aria-pressed="false">Case C: a normal reading</button>
+      </div>
+      <div id="traj-panel"></div>
+    </section>
   </main>
 
   <aside id="demo-dock" class="demo-dock" aria-label="Show me tour" hidden>

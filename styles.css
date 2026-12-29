@@ -952,6 +952,9 @@ input[type='range'] {
 
 /* Hero jump button and urgent acknowledgment keep 44px targets. */
 .hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
   margin: 1.1rem 0 0;
 }
 
@@ -2193,6 +2196,231 @@ input[type='range'] {
   margin: 0;
   font-size: 0.85rem;
   color: var(--ink-muted);
+}
+
+/* 12-Hour Temperature Trajectory and Caregiver Escalation Drill. Text pairs
+   reuse the severity tokens above, which meet WCAG AA in both themes. */
+
+.traj-toolbar,
+.traj-cases,
+.traj-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.traj-cases {
+  margin: 0.9rem 0 1.4rem;
+}
+
+.traj-practice-label {
+  margin: 0 0.4rem 0 0;
+  font-weight: 700;
+}
+
+.traj-case[aria-pressed='true'],
+.traj-action[aria-pressed='true'] {
+  border-color: var(--plum);
+  background: var(--plum-fill);
+  color: var(--on-plum);
+  font-weight: 600;
+}
+
+.traj-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 1.25rem clamp(1.25rem, 3vw, 2.5rem);
+  align-items: start;
+}
+
+.traj-layout h3 {
+  margin-top: 0;
+}
+
+.traj-layout h4 {
+  margin: 1rem 0 0.2rem;
+  font-size: 1rem;
+}
+
+.traj-stamp {
+  margin: 0 0 0.4rem;
+}
+
+.traj-stamp .demo-stamp {
+  margin-left: 0;
+}
+
+/* Keeps "11" and "12-Hour" from reading as one number. */
+#trajectory-heading .step-number {
+  width: 1.7em;
+}
+
+.traj-status {
+  padding: 0.9rem 1.1rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-small);
+  background: var(--sunken);
+}
+
+.traj-status-watch {
+  border-color: var(--text-moderate);
+  background: var(--tint-moderate);
+}
+
+.traj-status-urgent {
+  border: 2px solid var(--alert-ring);
+  background: var(--tint-high);
+}
+
+.traj-status-title,
+.traj-question,
+.traj-engine-banner {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.traj-status-watch .traj-status-title {
+  color: var(--text-moderate);
+}
+
+.traj-status-urgent .traj-status-title,
+.traj-engine-banner {
+  color: var(--text-high);
+}
+
+.traj-paused {
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-small);
+  font-weight: 600;
+}
+
+.traj-change {
+  margin: 0.9rem 0 0;
+  font-weight: 700;
+}
+
+.traj-crossing {
+  margin: 0.3rem 0 0;
+  color: var(--text-high);
+  font-weight: 600;
+}
+
+.traj-when {
+  color: var(--ink-muted);
+  font-size: 0.9375rem;
+}
+
+.traj-checks {
+  margin: 0.8rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.traj-checks li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.75rem;
+  align-items: baseline;
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--rule);
+}
+
+.traj-level {
+  padding: 0.05rem 0.6rem;
+  border-radius: 999px;
+  background: var(--tint-low);
+  color: var(--text-low);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.traj-level-watch {
+  background: var(--tint-moderate);
+  color: var(--text-moderate);
+}
+
+.traj-level-hypothermia,
+.traj-level-trend,
+.traj-level-oncology {
+  background: var(--tint-high);
+  color: var(--text-high);
+}
+
+.traj-level-emergency {
+  background: var(--alert);
+  color: var(--on-alert);
+}
+
+.traj-side > .btn,
+.traj-question {
+  margin-top: 1rem;
+}
+
+.traj-actions {
+  margin-top: 0.7rem;
+}
+
+.traj-feedback,
+.traj-practice > .traj-actions {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+
+.traj-feedback {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 clamp(1.25rem, 3vw, 2.5rem);
+  padding: 1rem 1.1rem;
+  border: 2px solid var(--tone-low);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+}
+
+.traj-feedback-under {
+  border-color: var(--alert-ring);
+}
+
+.traj-feedback-title {
+  margin: 0;
+}
+
+.traj-feedback-title:focus-visible,
+.traj-step:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.traj-best {
+  font-weight: 700;
+}
+
+.traj-source {
+  font-size: 0.9375rem;
+}
+
+@media (max-width: 900px) {
+  .traj-layout,
+  .traj-feedback {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 460px) {
+  .traj-practice-label {
+    flex-basis: 100%;
+  }
+
+  .traj-case,
+  .traj-actions .btn,
+  .traj-side > .btn {
+    flex: 1 1 100%;
+    width: 100%;
+  }
 }
 
 /* Clinic handoff sheet. Fixed ink on white, whatever the screen theme. */
