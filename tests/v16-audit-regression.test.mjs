@@ -569,9 +569,9 @@ test('P1-8: quick reference print segments carry real localized emergency instru
 
 // ---------- SW cache bump ----------
 
-test('v16: service worker cache is oncowarmth-v19-shell', () => {
+test('v16: service worker cache is oncowarmth-v19.2-shell', () => {
   const sw = readRoot('sw.js');
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v19-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v19.2-shell'"));
   assert.ok(!sw.includes("const CACHE_NAME = 'oncowarmth-v17-shell'"));
 });
 

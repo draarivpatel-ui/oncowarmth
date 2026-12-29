@@ -954,12 +954,16 @@ test('v15.1 P1: print CSS wraps the quick-reference line instead of clipping it'
   assert.ok(!/nowrap/.test(rule[0]), 'print line must not force nowrap');
   assert.ok(!/text-overflow/.test(rule[0]), 'print line must not ellipsize');
   assert.ok(!/overflow:\s*hidden/.test(rule[0]), 'print line must not clip overflow');
+  // v19.2: the blocks after the log share two columns so a shift of logged
+  // checks stays on one page, and the write-in lines keep the full width.
+  assert.match(css, /#print-area \.handoff-section-log ~ \.handoff-section \{\s*float: right;\s*clear: right;\s*width: 49%;/);
+  assert.match(css, /\.handoff-section:last-of-type \{\s*float: none;\s*clear: both;\s*width: auto;/);
 });
 
 // ---------- v15.1 P2: service worker cache bump ----------
 
-test('v16: the service worker cache is oncowarmth-v19-shell', () => {
+test('v16: the service worker cache is oncowarmth-v19.2-shell', () => {
   const sw = readRoot('sw.js');
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v19-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v19.2-shell'"));
   assert.ok(!sw.includes('oncowarmth-v17-shell'));
 });

@@ -2635,6 +2635,36 @@ input[type='range'] {
     break-after: avoid;
   }
 
+  /* v19.2: a shift of logged checks must not push the call sheet to page 2.
+     The non-urgent blocks after the log share two columns: checklist on the
+     left; timeline, ML note and questions on the right. Write-in lines stay
+     full width. Floats, not grid, so a very long log still paginates. Type
+     sizes are unchanged. */
+  #print-area .handoff-section-log ~ .handoff-section {
+    float: right;
+    clear: right;
+    width: 49%;
+  }
+
+  #print-area .handoff-section-log + .handoff-section {
+    float: left;
+    clear: both;
+  }
+
+  #print-area .handoff-section-log ~ .handoff-section:last-of-type {
+    float: none;
+    clear: both;
+    width: auto;
+  }
+
+  #print-area .handoff-section-log ~ .handoff-section ul {
+    grid-template-columns: 1fr;
+  }
+
+  #print-area .handoff-section-log ~ .handoff-section li {
+    line-height: 1.15;
+  }
+
   #print-area .handoff-section h3 {
     margin: 0 0 0.06rem;
     padding-bottom: 0.05rem;
