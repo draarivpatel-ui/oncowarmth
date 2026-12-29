@@ -298,6 +298,43 @@ test('the trend rule changes nothing in the triage engine', () => {
   assert.equal(resolve([entry(60, 100.0), entry(0, 100.2)]).urgent, false);
 });
 
+test('zero contradiction: the watch band and trend label never say call now or raise the action above the engine', () => {
+  for (const lang of LANGS) {
+    const c = T.TRAJECTORY_COPY[lang];
+    // Watch-band and trend LABELS and TITLES must never contain a call instruction.
+    for (const text of [
+      c.levels.watch,
+      c.levels.trend,
+      c.levelsShort.watch,
+      c.levelsShort.trend,
+      c.findings.watch,
+      c.findings.trend,
+      c.live.watchTitle,
+      c.live.trendTitle,
+      c.drill.engineQuiet
+    ]) {
+      assert.ok(!/call|llame/i.test(text), lang + ': ' + text);
+    }
+    // The engine-tier copy keeps its call instruction, so the contrast is real.
+    assert.match(c.levels.oncology, /call|llame/i);
+    assert.match(c.levelsShort.oncology, /call|llame/i);
+  }
+  // A sub-100.4 F sustained climb never raises the required action above wait,
+  // even when the sustained-trend flag is set.
+  for (const tempF of [100.0, 100.1, 100.2, 100.3]) {
+    const evaluation = N.evaluateRedFlags({ tempF });
+    assert.equal(evaluation.tier, N.TIER_NONE);
+    const resolved = N.resolveActiveTriage({ current: evaluation }, NOW);
+    assert.equal(resolved.urgent, false);
+    const model = { resolved, trend: true, evaluation };
+    assert.equal(T.requiredAction(model), T.ACTION_WAIT, String(tempF));
+  }
+  // Only at the engine's own 100.4 F threshold does the required action rise.
+  const feverEval = N.evaluateRedFlags({ tempF: N.FEVER_THRESHOLD_F });
+  const feverResolved = N.resolveActiveTriage({ current: feverEval }, NOW);
+  assert.equal(T.requiredAction({ resolved: feverResolved, trend: false, evaluation: feverEval }), T.ACTION_ONCOLOGY);
+});
+
 // ---------- Live status wording ----------
 
 test('an active 911 event decides the live wording, never a newer fever', () => {
@@ -316,7 +353,7 @@ test('a logged low temperature with chills shows both warnings', () => {
   assert.ok(status.body.includes(T.TRAJECTORY_COPY.en.live.lowAlso));
 });
 
-test('a held 100.0 F climb advises a call until the care team is contacted', () => {
+test('a held 100.0 F climb advises watching closely until the care team is contacted', () => {
   const log = [entry(90, 100.0), entry(10, 100.2)];
   const title = T.TRAJECTORY_COPY.en.live.trendTitle;
   assert.equal(T.buildLiveStatus(live(log), resolve(log), 'en').title, title);
@@ -340,14 +377,17 @@ test('a clear chart still says infection is not ruled out, and unread notes are 
 
 // ---------- Practice cases against the real engine ----------
 
-test('case A: no single reading is flagged, and the held climb asks for a call', () => {
+test('case A: the climb crosses the published 100.4 F fever line and the engine calls it', () => {
   const model = T.buildDrillModel('climb');
-  assert.deepEqual(model.points.map((p) => p.tempF), [99.4, 100.0, 100.2]);
+  assert.deepEqual(model.points.map((p) => p.tempF), [99.4, 100.1, 100.4]);
   assert.equal(model.points[2].timeMs - model.points[0].timeMs, 120 * MIN);
-  assert.equal(model.evaluation.tier, N.TIER_NONE);
-  assert.equal(model.resolved.urgent, false);
-  assert.equal(model.trend, true);
-  assert.equal(model.crossing.level, T.LEVEL_TREND);
+  // The final reading crosses the engine's own fever threshold, so the
+  // shared triage engine (not an app-side trend rule) raises the call.
+  assert.equal(model.evaluation.tier, N.TIER_ONCOLOGY);
+  assert.equal(model.resolved.urgent, true);
+  assert.equal(model.resolved.tier, N.TIER_ONCOLOGY);
+  // The crossing is the engine's fever tier, never the app's watch label.
+  assert.equal(model.crossing.level, T.LEVEL_ONCOLOGY);
   assert.equal(T.requiredAction(model), T.ACTION_ONCOLOGY);
 });
 
@@ -408,7 +448,7 @@ test('case C feedback shows the 911 banner in both languages', () => {
   assert.ok(text('es').includes('Llame al 911'));
 });
 
-test('case A feedback says the 100.0 F rule is not a published cutoff', () => {
+test('case A feedback says the 100.0 F watch band is not a published cutoff', () => {
   assert.match(T.TRAJECTORY_COPY.en.scenarios.climb.source, /not a published cutoff/);
   assert.match(T.TRAJECTORY_COPY.es.scenarios.climb.source, /no un límite publicado/);
 });

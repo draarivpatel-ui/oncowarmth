@@ -12,9 +12,12 @@
 // touches browser storage, and never returns anything shaped for the
 // caregiver log. Practice cases cannot reach a real patient's record.
 //
-// Honesty contract: the 100.0 F trend rule below is OncoWarmth's own cautious
-// rule. It is not a published US cutoff, the copy says so in both languages,
-// and it never changes or lowers a result from the triage engine.
+// Honesty contract: the 100.0 F watch band below is OncoWarmth's own cautious
+// label. It is not a published US cutoff, the copy says so in both languages,
+// and it never changes or lowers a result from the triage engine. The watch
+// band and the sustained-trend label say "recheck soon", never "call now";
+// only the engine's own 100.4 F / 38.0 C fever threshold triggers a call
+// instruction, so Section 11 can never contradict the top card.
 //
 // EDUCATIONAL ONLY. OncoWarmth is not a medical device and never replaces
 // an oncology care team.
@@ -62,7 +65,9 @@ export const DRILL_WINDOW_HOURS = 3;
 // ---------- Temperature bands ----------
 
 // Lower edge of the watch band. This edge is the app's own cautious choice;
-// the other two edges are the triage engine's published thresholds.
+// the other two edges are the triage engine's published thresholds. The watch
+// band is labeled "Rising / Watch Closely" and always advises a recheck, never
+// a call; only the engine's 100.4 F fever edge carries a call instruction.
 export const WATCH_THRESHOLD_F = 100.0;
 
 export const BAND_LOW = 'low';
@@ -141,7 +146,9 @@ export function formatDuration(ms) {
 // Display levels, in rising order. Four are the engine's own tiers. Two are
 // added by this module between them: one reading in the watch band, and a
 // climb that holds there. Neither can ever outrank an engine tier it sits
-// below, and neither is written anywhere.
+// below, neither is written anywhere, and neither ever says "call now";
+// both say "watch closely and recheck" so Section 11 never contradicts the
+// top card, which only escalates at the engine's own 100.4 F threshold.
 export const LEVEL_NONE = 'none';
 export const LEVEL_WATCH = 'watch';
 export const LEVEL_HYPOTHERMIA = 'hypothermia';
@@ -172,7 +179,10 @@ export const SUSTAINED_MIN_MS = HOUR_MS;
 
 // Marks each point that ends a run of consecutive temperature checks at or
 // above 100.0 F spanning at least one hour. Checks without a temperature do
-// not break a run, because nothing was measured.
+// not break a run, because nothing was measured. A sustained run raises the
+// display level to the watch-trend label ("Rising / Watch Closely"), which
+// advises a prompt recheck; it never raises the required action, because only
+// the shared triage engine's own tier can do that.
 export function markSustained(points) {
   let runStart = null;
   return points.map((point) => {
@@ -354,8 +364,8 @@ export const DRILL_SCENARIOS = Object.freeze([
     letter: 'A',
     checks: Object.freeze([
       Object.freeze({ minutesAgo: 120, tempF: 99.4, flags: Object.freeze([]) }),
-      Object.freeze({ minutesAgo: 60, tempF: 100.0, flags: Object.freeze([]) }),
-      Object.freeze({ minutesAgo: 0, tempF: 100.2, flags: Object.freeze([]) })
+      Object.freeze({ minutesAgo: 60, tempF: 100.1, flags: Object.freeze([]) }),
+      Object.freeze({ minutesAgo: 0, tempF: 100.4, flags: Object.freeze([]) })
     ])
   }),
   Object.freeze({
@@ -448,13 +458,15 @@ export const OUTCOME_UNDER = 'under';
 
 const ACTION_RANK = { [ACTION_WAIT]: 0, [ACTION_ONCOLOGY]: 1, [ACTION_911]: 2 };
 
-// The action the engine result asks for. The trend rule only ever raises
-// "wait" to "call"; it cannot soften an engine tier.
+// The action the shared triage engine result asks for. Only the engine's own
+// severity tier can raise the required action; the watch band and the
+// sustained-trend label never do, so the drill can never tell a caregiver to
+// call for a sub-100.4 F reading while the top card says no alert.
 export function requiredAction(model) {
   if (model.resolved.tier === TIER_911) {
     return ACTION_911;
   }
-  return model.resolved.urgent || model.trend ? ACTION_ONCOLOGY : ACTION_WAIT;
+  return model.resolved.urgent ? ACTION_ONCOLOGY : ACTION_WAIT;
 }
 
 // Grade a choice. Calling for more help than needed is never marked wrong.
@@ -495,7 +507,7 @@ export const TRAJECTORY_COPY = {
       none: 'No alert',
       watch: 'Watch',
       hypothermia: 'Urgent care: low temperature',
-      trend: 'Call oncology: held at 100.0 F (37.8 C) or higher',
+      trend: 'Rising / Watch Closely: recheck in 30-60 min; approaching 100.4 F',
       oncology: 'Call oncology now',
       emergency: 'Call 911'
     },
@@ -506,14 +518,14 @@ export const TRAJECTORY_COPY = {
       none: 'No alert',
       watch: 'Watch',
       hypothermia: 'Low temperature',
-      trend: 'Held near fever',
+      trend: 'Rising, watch closely',
       oncology: 'Red flag',
       emergency: 'Emergency red flag'
     },
     levelsShort: {
       watch: 'Watch',
       hypothermia: 'Urgent care',
-      trend: 'Call oncology',
+      trend: 'Watch closely',
       oncology: 'Call oncology',
       emergency: 'Call 911'
     },
@@ -539,12 +551,12 @@ export const TRAJECTORY_COPY = {
     live: {
       emptyTitle: 'No checks logged in the last 12 hours',
       emptyBody: 'Add a temperature in section 8 to start the line, or try a practice scenario.',
-      trendTitle: 'Call your oncology team now about this trend',
+      trendTitle: 'Rising temperature: watch closely and recheck',
       trendBody:
-        'Checks held at or above 100.0 F (37.8 C) for an hour or longer. That is below the 100.4 F (38.0 C) fever line, so this is a cautious rule of this app, not a published cutoff. Do not take fever reducers before calling.',
+        'Checks held at or above 100.0 F (37.8 C) for an hour or longer. That is below the 100.4 F (38.0 C) fever line, so this is a cautious watch label of this app, not a published cutoff and not a call instruction. Recheck in 30-60 min. If any reading reaches 100.4 F (38.0 C), call your oncology line now.',
       watchTitle: 'Watch closely',
       watchBody:
-        'The latest reading is just under the 100.4 F (38.0 C) fever line. Check again within the hour. Call now if your care team gave you a lower number, or if anything feels wrong.',
+        'The latest reading is in the 100.0 to 100.3 F (37.8 to 37.9 C) watch band, just under the 100.4 F (38.0 C) fever line. Recheck in 30-60 min. Call now if your care team gave you a lower number, if any reading reaches 100.4 F (38.0 C), or if anything feels wrong.',
       ackTitle: 'Care team contacted',
       ackBody: 'Earlier alerts stay on the chart. Call again if anything changes or gets worse.',
       clearTitle: 'No temperature alert in these checks',
@@ -576,7 +588,7 @@ export const TRAJECTORY_COPY = {
       },
       bestAction: 'Best action: {a}',
       engineHeading: 'What the app says',
-      engineQuiet: 'No single reading here sets off a red flag. The trend does.',
+      engineQuiet: 'No reading here has crossed the 100.4 F (38.0 C) fever line yet. Watch closely and recheck in 30-60 min.',
       whyHeading: 'Why',
       sourceHeading: 'What the guidance says',
       restart: 'Restart this case',
@@ -585,10 +597,10 @@ export const TRAJECTORY_COPY = {
     scenarios: {
       climb: {
         button: 'Case A: a slow climb',
-        title: 'Sustained low-grade climb',
-        why: 'The temperature rose at every check and has stayed at or above 100.0 F (37.8 C) for an hour. When blood counts are low, a small fever can be the only sign of a serious infection. Call now instead of waiting for 100.4 F (38.0 C).',
+        title: 'Rising toward the fever line',
+        why: 'The temperature climbed from normal (99.4 F) into the watch band (100.1 F) and then crossed the published 100.4 F (38.0 C) fever line. A rising reading like 100.1 F needs a prompt recheck in 30-60 min precisely so that crossing 100.4 F triggers an immediate oncology call. When blood counts are low, a fever can be the only sign of a serious infection.',
         source:
-          'ASCO and IDSA define fever as one reading of 101 F (38.3 C), or 100.4 F (38.0 C) lasting an hour. CDC says to call at 100.4 F (38.0 C). Macmillan Cancer Support in the UK says to call above 99.5 F (37.5 C). The 100.0 F (37.8 C) trend rule is a cautious rule of this app, not a published cutoff. Always use the number your care team gave you.'
+          'ASCO and IDSA define fever as one reading of 101 F (38.3 C), or 100.4 F (38.0 C) lasting an hour. CDC says to call at 100.4 F (38.0 C). Macmillan Cancer Support in the UK says to call above 99.5 F (37.5 C). The 100.0 F (37.8 C) watch band is a cautious label of this app, not a published cutoff and not a call instruction. Always use the number your care team gave you.'
       },
       cold: {
         button: 'Case B: a cold reading',
@@ -624,7 +636,7 @@ export const TRAJECTORY_COPY = {
       none: 'Sin alerta',
       watch: 'Vigilar',
       hypothermia: 'Atención urgente: temperatura baja',
-      trend: 'Llame a oncología: se mantiene en 100.0 F (37.8 C) o más',
+      trend: 'Subiendo / Vigilar de cerca: vuelva a medir en 30-60 min; se acerca a 100.4 F',
       oncology: 'Llame a oncología ahora',
       emergency: 'Llame al 911'
     },
@@ -632,14 +644,14 @@ export const TRAJECTORY_COPY = {
       none: 'Sin alerta',
       watch: 'Vigilar',
       hypothermia: 'Temperatura baja',
-      trend: 'Se mantiene cerca de fiebre',
+      trend: 'Subiendo, vigilar de cerca',
       oncology: 'Señal de alarma',
       emergency: 'Señal de emergencia'
     },
     levelsShort: {
       watch: 'Vigilar',
       hypothermia: 'Atención urgente',
-      trend: 'Llame a oncología',
+      trend: 'Vigilar de cerca',
       oncology: 'Llame a oncología',
       emergency: 'Llame al 911'
     },
@@ -665,12 +677,12 @@ export const TRAJECTORY_COPY = {
     live: {
       emptyTitle: 'No hay controles registrados en las últimas 12 horas',
       emptyBody: 'Agregue una temperatura en la sección 8 para comenzar la línea, o pruebe un escenario de práctica.',
-      trendTitle: 'Llame a su equipo de oncología ahora por esta tendencia',
+      trendTitle: 'Temperatura en subida: vigile de cerca y vuelva a medir',
       trendBody:
-        'Los controles se mantuvieron en 100.0 F (37.8 C) o más durante una hora o más. Eso está por debajo de la línea de fiebre de 100.4 F (38.0 C); es una regla de precaución de esta aplicación, no un límite publicado. No tome reductores de fiebre antes de llamar.',
+        'Los controles se mantuvieron en 100.0 F (37.8 C) o más durante una hora o más. Eso está por debajo de la línea de fiebre de 100.4 F (38.0 C); es una etiqueta de precaución de esta aplicación, no un límite publicado ni una instrucción de llamar. Vuelva a medir en 30-60 min. Si alguna lectura llega a 100.4 F (38.0 C), llame a su línea de oncología ahora.',
       watchTitle: 'Vigile de cerca',
       watchBody:
-        'La última lectura está justo por debajo de la línea de fiebre de 100.4 F (38.0 C). Vuelva a medir dentro de una hora. Llame ahora si su equipo le dio un número más bajo o si algo no se siente bien.',
+        'La última lectura está en la banda de vigilancia de 100.0 a 100.3 F (37.8 a 37.9 C), justo por debajo de la línea de fiebre de 100.4 F (38.0 C). Vuelva a medir en 30-60 min. Llame ahora si su equipo le dio un número más bajo, si alguna lectura llega a 100.4 F (38.0 C), o si algo no se siente bien.',
       ackTitle: 'Equipo de atención contactado',
       ackBody: 'Las alertas anteriores siguen en la gráfica. Llame de nuevo si algo cambia o empeora.',
       clearTitle: 'Sin alerta por temperatura en estos controles',
@@ -702,7 +714,7 @@ export const TRAJECTORY_COPY = {
       },
       bestAction: 'Mejor acción: {a}',
       engineHeading: 'Lo que indica la aplicación',
-      engineQuiet: 'Ninguna lectura por sí sola activa una señal de alarma. La tendencia sí.',
+      engineQuiet: 'Ninguna lectura aquí ha cruzado todavía la línea de fiebre de 100.4 F (38.0 C). Vigile de cerca y vuelva a medir en 30-60 min.',
       whyHeading: 'Por qué',
       sourceHeading: 'Lo que dicen las guías',
       restart: 'Reiniciar este caso',
@@ -711,10 +723,10 @@ export const TRAJECTORY_COPY = {
     scenarios: {
       climb: {
         button: 'Caso A: una subida lenta',
-        title: 'Subida leve y sostenida',
-        why: 'La temperatura subió en cada control y lleva una hora en 100.0 F (37.8 C) o más. Cuando las defensas están bajas, una fiebre pequeña puede ser la única señal de una infección grave. Llame ahora en lugar de esperar a llegar a 100.4 F (38.0 C).',
+        title: 'Subida hacia la línea de fiebre',
+        why: 'La temperatura subió de normal (99.4 F) a la banda de vigilancia (100.1 F) y luego cruzó la línea de fiebre publicada de 100.4 F (38.0 C). Una lectura en subida como 100.1 F necesita una nueva medición pronto, en 30-60 min, precisamente para que al cruzar 100.4 F se active una llamada inmediata a oncología. Cuando las defensas están bajas, la fiebre puede ser la única señal de una infección grave.',
         source:
-          'ASCO e IDSA definen la fiebre como una sola lectura de 101 F (38.3 C), o 100.4 F (38.0 C) durante una hora. Los CDC indican llamar a los 100.4 F (38.0 C). Macmillan Cancer Support, del Reino Unido, indica llamar por encima de 99.5 F (37.5 C). La regla de tendencia de 100.0 F (37.8 C) es una precaución de esta aplicación, no un límite publicado. Use siempre el número que le dio su equipo de atención.'
+          'ASCO e IDSA definen la fiebre como una sola lectura de 101 F (38.3 C), o 100.4 F (38.0 C) durante una hora. Los CDC indican llamar a los 100.4 F (38.0 C). Macmillan Cancer Support, del Reino Unido, indica llamar por encima de 99.5 F (37.5 C). La banda de vigilancia de 100.0 F (37.8 C) es una etiqueta de precaución de esta aplicación, no un límite publicado ni una instrucción de llamar. Use siempre el número que le dio su equipo de atención.'
       },
       cold: {
         button: 'Caso B: una lectura fría',
