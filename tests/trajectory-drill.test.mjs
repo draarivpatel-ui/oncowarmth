@@ -606,10 +606,30 @@ test('chart labels follow the unit, with no Fahrenheit left on a Celsius chart',
 });
 
 test('band labels state the exact range in both units', () => {
-  assert.equal(T.bandLabel('watch', 'en', 'F'), 'Watch: 100.0 to 100.3 F');
-  assert.equal(T.bandLabel('watch', 'es', 'C'), 'Vigilar: 37.8 a 37.9 C');
+  assert.equal(T.bandLabel('watch', 'en', 'F'), 'Watch: 100.0 to 100.4 F');
+  assert.equal(T.bandLabel('watch', 'es', 'C'), 'Vigilar: 37.8 a 38.0 C');
   assert.equal(T.bandLabel('low', 'en', 'F'), 'Low: below 95.0 F');
   assert.equal(T.bandLabel('fever', 'es', 'F'), 'Fiebre: 100.4 F o más');
+  assert.equal(T.bandLabel('clear', 'en', 'F'), 'No temperature alert: 95.0 to 100.0 F');
+  assert.equal(T.bandLabel('clear', 'en', 'C'), 'No temperature alert: 35.0 to 37.8 C');
+});
+
+test('F-8: band labels are contiguous so gap values fall inside their own band label', () => {
+  // Adjacent bands share their boundary value, so no reading sits in a label
+  // gap. 99.95 F and 37.75 C are clear; 100.39 F and 37.8 C are watch.
+  const clearF = T.bandLabel('clear', 'en', 'F');
+  const watchF = T.bandLabel('watch', 'en', 'F');
+  const clearC = T.bandLabel('clear', 'en', 'C');
+  const watchC = T.bandLabel('watch', 'en', 'C');
+  // The clear label's upper edge (100.0 F / 37.8 C) covers the former gap.
+  assert.ok(clearF.includes('100.0'), 'clear F label reaches the 100.0 F boundary: ' + clearF);
+  assert.ok(clearC.includes('37.8'), 'clear C label reaches the 37.8 C boundary: ' + clearC);
+  assert.ok(watchF.includes('100.0') && watchF.includes('100.4'), 'watch F label spans 100.0 to 100.4: ' + watchF);
+  assert.ok(watchC.includes('37.8') && watchC.includes('38.0'), 'watch C label spans 37.8 to 38.0: ' + watchC);
+  // Classification is unchanged: the gap values keep their correct bands.
+  assert.equal(T.classifyBand(99.95), 'clear');
+  assert.equal(T.classifyBand(100.39), 'watch');
+  assert.equal(T.classifyBand(celsiusToFahrenheit(37.75)), 'clear');
 });
 
 test('no copy uses a long dash or names an unverified guideline body', () => {

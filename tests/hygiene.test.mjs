@@ -94,7 +94,7 @@ test('package.json declares module type and zero dependencies', () => {
 test('service worker cache names use oncowarmth-v19 and prune older oncowarmth-* caches', () => {
   const sw = readRoot('sw.js');
   assert.ok(sw.includes("const CACHE_SCOPE = 'oncowarmth-'"));
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v19.2-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v19.3-shell'"));
   assert.ok(sw.includes('key.startsWith(CACHE_SCOPE) && key !== CACHE_NAME'));
   assert.ok(sw.includes('caches.open(CACHE_NAME).then((cache) =>'));
 });
@@ -358,6 +358,46 @@ test('app.js wires the plan copy button, hash loader, and strip renderer', () =>
   assert.ok(app.includes('extractPlanPayload'));
   assert.ok(app.includes('renderSevenDayStrip'));
   assert.ok(app.includes('buildSevenDayStrip'));
+});
+
+test('P0 F-1: the #log-triage banner is re-derived from the shared resolver and cleared when not urgent', () => {
+  const app = readRoot('src/app.js');
+  // The banner logic is extracted into helpers so renderAll can re-derive it.
+  assert.ok(app.includes('function resolveLogFormTriage()'), 'resolveLogFormTriage helper exists');
+  assert.ok(app.includes('function renderLogTriage('), 'renderLogTriage helper exists');
+  // renderAll re-derives the banner every render so it can never go stale.
+  assert.ok(
+    app.includes('renderLogTriage(resolveLogFormTriage())'),
+    'renderAll re-derives #log-triage from the shared resolver'
+  );
+  // The banner is hidden AND cleared when nothing is urgent (the P0 fix).
+  assert.ok(app.includes('triage.hidden = true'), 'banner is hidden when not urgent');
+  assert.ok(app.includes("triage.innerHTML = ''"), 'banner is cleared when not urgent');
+  // The old bug (early return on TIER_NONE leaving a stale banner) is gone from
+  // the symptom-change handler.
+  const handlerStart = app.indexOf('function handleLogFormSymptomChange()');
+  const handlerEnd = app.indexOf('function handleLogSubmit');
+  assert.ok(handlerStart !== -1 && handlerEnd !== -1, 'log form handlers present');
+  const handler = app.slice(handlerStart, handlerEnd);
+  assert.ok(
+    !/if \(tier === TIER_NONE\) \{\s*return;/.test(handler),
+    'no early return on TIER_NONE in handleLogFormSymptomChange'
+  );
+});
+
+test('P1 F-2/F-9: plan links carry v5 fields and never overwrite the recipient theme', () => {
+  const app = readRoot('src/app.js');
+  // v5 fields are encoded into the plan.
+  assert.ok(app.includes('crowdDensity'), 'currentPlan encodes crowdDensity');
+  assert.ok(app.includes('oralTempUnit'), 'currentPlan encodes oralTempUnit');
+  assert.ok(app.includes('lang'), 'currentPlan encodes lang');
+  // F-9: applyPlanFromHash must NOT persist the link theme over the recipient.
+  const start = app.indexOf('function applyPlanFromHash()');
+  const end = app.indexOf('// ---------- 7-day cold-sensitivity');
+  assert.ok(start !== -1 && end !== -1, 'applyPlanFromHash present');
+  const body = app.slice(start, end);
+  assert.ok(!body.includes('savePreference(THEME_KEY'), 'plan link does not save over the recipient theme');
+  assert.ok(!body.includes('savePreference(LARGE_TEXT_KEY'), 'plan link does not save over large-text');
 });
 
 // ---------- v12: cumulative neuropathy timeline structure ----------

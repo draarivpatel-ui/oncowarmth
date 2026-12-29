@@ -31,7 +31,7 @@ import {
 } from '../src/engine/neutropenia.js';
 import { computeThermalRisk, MODERATE_FLOOR } from '../src/engine/thermal-risk.js';
 import { ML_HIDDEN_NOTICE, ML_TEMP_MISSING_NOTICE } from '../src/engine/ml-triage.js';
-import { BOUNDARY_SHORT, DEMO_DATA_STAMP, escapeHtml } from '../src/engine/export.js';
+import { BOUNDARY_SHORT, DEMO_DATA_STAMP, escapeHtml, buildHandoffHtml, capPrintLogEntries, truncatePrintNote, PRINT_MAX_LOG_ROWS, PRINT_MAX_NOTE_CHARS } from '../src/engine/export.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, resolve, dirname } from 'node:path';
@@ -805,4 +805,115 @@ test('handoff text: historical urgent entries are listed for reference without a
   const text = buildShiftHandoffText(baseState({ logEntries: log }));
   assert.ok(text.includes('1 historical (older than 24h) urgent entry'));
   assert.ok(text.includes('no current call instruction'));
+});
+
+// ---------- P1 F-3: one-page print fit under heavy shift load ----------
+
+function heavyShiftEntries(count, noteLen) {
+  const note = 'x'.repeat(noteLen);
+  const entries = [];
+  for (let i = 0; i < count; i++) {
+    entries.push({
+      timestamp: new Date(NOW - (count - i) * 30 * 60 * 1000).toISOString(),
+      tempF: 98.6 + (i % 3) * 0.4,
+      tempC: 37 + (i % 3) * 0.2,
+      symptom: i === 4 ? 'Chest pain or pressure' : 'None',
+      note: i % 2 === 0 ? note : '',
+      triage: i === 4,
+      hypothermia: false,
+      banner: i === 4 ? EMERGENCY_BANNER : null,
+      provenance: 'user'
+    });
+  }
+  return entries;
+}
+
+test('F-3: capPrintLogEntries keeps the most recent rows and counts omitted older checks', () => {
+  const entries = heavyShiftEntries(12, 0);
+  const capped = capPrintLogEntries(entries, NOW);
+  assert.equal(capped.shown.length, PRINT_MAX_LOG_ROWS);
+  assert.equal(capped.omittedCount, 12 - PRINT_MAX_LOG_ROWS);
+  // The kept rows are the most recent ones (latest timestamps).
+  const keptTimes = capped.shown.map((e) => Date.parse(e.timestamp));
+  const allTimes = entries.map((e) => Date.parse(e.timestamp)).sort((a, b) => a - b);
+  const newestKept = Math.max(...keptTimes);
+  assert.equal(newestKept, allTimes[allTimes.length - 1]);
+});
+
+test('F-3: capPrintLogEntries leaves a short log untouched', () => {
+  const entries = heavyShiftEntries(3, 0);
+  const capped = capPrintLogEntries(entries, NOW);
+  assert.equal(capped.shown.length, 3);
+  assert.equal(capped.omittedCount, 0);
+});
+
+test('F-3: truncatePrintNote clamps a 140-char note with a visible ellipsis', () => {
+  const long = 'y'.repeat(140);
+  const truncated = truncatePrintNote(long);
+  assert.ok(truncated.length <= PRINT_MAX_NOTE_CHARS + 3);
+  assert.ok(truncated.endsWith('...'));
+  assert.equal(truncatePrintNote('short'), 'short');
+  assert.equal(truncatePrintNote(''), '');
+  assert.equal(truncatePrintNote(null), '');
+});
+
+test('F-3: compact handoffTemperatureLog caps rows, truncates notes, and reports omittedCount', () => {
+  const log = heavyShiftEntries(12, 140);
+  const full = handoffTemperatureLog({ logEntries: log, now: NOW });
+  assert.equal(full.entries.length, 12);
+  assert.equal(full.omittedCount, 0);
+  const compact = handoffTemperatureLog({ logEntries: log, now: NOW, compact: true });
+  assert.equal(compact.entries.length, PRINT_MAX_LOG_ROWS);
+  assert.equal(compact.omittedCount, 12 - PRINT_MAX_LOG_ROWS);
+  // Notes are truncated in compact mode.
+  const withNote = compact.entries.find((e) => e.note.length > 0);
+  assert.ok(withNote.note.length <= PRINT_MAX_NOTE_CHARS + 3);
+});
+
+test('F-3: compact Shift Handoff Card HTML shows a truthful omitted-checks indicator', () => {
+  const log = heavyShiftEntries(12, 140);
+  const html = buildShiftHandoffHtml(baseState({ logEntries: log, printCompact: true }));
+  assert.ok(html.includes('earlier'));
+  assert.ok(html.includes('in the CSV/JSON export'));
+  assert.ok(html.includes(String(12 - PRINT_MAX_LOG_ROWS)));
+});
+
+test('F-3: non-compact Shift Handoff Card HTML (live preview) keeps every row and no indicator', () => {
+  const log = heavyShiftEntries(12, 140);
+  const html = buildShiftHandoffHtml(baseState({ logEntries: log }));
+  assert.ok(!html.includes('in the CSV/JSON export'));
+  // All 12 rows render in the full preview.
+  const rowCount = (html.match(/<tr/g) || []).length;
+  assert.ok(rowCount >= 12, 'expected all rows in the full preview, got ' + rowCount);
+});
+
+test('F-3: compact Clinic Handoff Summary caps rows and shows the indicator', () => {
+  const log = heavyShiftEntries(12, 140);
+  const html = buildHandoffHtml({ ...baseState({ logEntries: log }), printCompact: true });
+  assert.ok(html.includes('in the CSV/JSON export'));
+  const full = buildHandoffHtml(baseState({ logEntries: log }));
+  assert.ok(!full.includes('in the CSV/JSON export'));
+});
+
+test('F-3: safety banner still reflects the FULL log in compact mode (latest urgent check kept)', () => {
+  const log = heavyShiftEntries(12, 140);
+  // The chest-pain 911 entry is at index 4 (older than the newest 8), so a
+  // naive cap could drop it; the safety banner must still surface it via the
+  // resolver, and the indicator must disclose the omission.
+  const model = buildShiftHandoffModel(baseState({ logEntries: log, printCompact: true }));
+  assert.equal(model.safety.urgent, true);
+  assert.equal(model.safety.tier, '911');
+  assert.ok(model.tempLog.omittedCount > 0);
+});
+
+// ---------- P2 F-6: future-dated entries handled consistently ----------
+
+test('F-6: handoff 24h table includes a future-dated entry clamped to now', () => {
+  const future = new Date(NOW + 30 * 60 * 1000).toISOString();
+  const log = [
+    { timestamp: future, tempF: 101.2, symptom: 'Chills', note: '', triage: true, banner: TRIAGE_BANNER }
+  ];
+  const result = handoffTemperatureLog({ logEntries: log, now: NOW });
+  assert.equal(result.entries.length, 1, 'future-dated entry is included, not dropped');
+  assert.equal(result.entries[0].status, 'active');
 });

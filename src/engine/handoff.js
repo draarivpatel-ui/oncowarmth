@@ -30,7 +30,9 @@ import {
   entryTriageFlag,
   entryNoteAssessment,
   entryProvenance,
-  loggedUrgentEntries
+  loggedUrgentEntries,
+  capPrintLogEntries,
+  truncatePrintNote
 } from './export.js';
 import {
   TRIAGE_BANNER,
@@ -211,7 +213,7 @@ export function handoffRegimenInfo({ thermalRisk }) {
 // assessment are separate fields (P1 #10): a note never overwrites an
 // urgent flag. Each entry also carries its active/acknowledged/historical
 // status recalculated at build time (P1 #9).
-export function handoffTemperatureLog({ logEntries, now = Date.now(), acknowledgedAt = null }) {
+export function handoffTemperatureLog({ logEntries, now = Date.now(), acknowledgedAt = null, compact = false }) {
   const list = Array.isArray(logEntries) ? logEntries : [];
   const cutoff = now - URGENT_WINDOW_MS;
   const ackMs = typeof acknowledgedAt === 'string' ? Date.parse(acknowledgedAt) : NaN;
@@ -221,10 +223,25 @@ export function handoffTemperatureLog({ logEntries, now = Date.now(), acknowledg
       return false;
     }
     const t = Date.parse(entry.timestamp);
-    return Number.isFinite(t) && t >= cutoff && t <= now;
+    // Clock-skew tolerance (F-6), matching the triage resolver and the
+    // trajectory chart: a future-dated entry is clamped to now and counts as
+    // inside the window instead of disappearing from the 24h table while
+    // other surfaces still show it.
+    return Number.isFinite(t) && Math.min(t, now) >= cutoff;
   });
 
-  const entries = recent.map((entry) => {
+  // P1 F-3: compact print mode caps the table to the most recent rows so a
+  // heavy shift still fits one page, tracking omitted earlier checks for a
+  // truthful indicator. The live preview and text export stay complete.
+  let shown = recent;
+  let omittedCount = 0;
+  if (compact) {
+    const capped = capPrintLogEntries(recent, now);
+    shown = capped.shown;
+    omittedCount = capped.omittedCount;
+  }
+
+  const entries = shown.map((entry) => {
     const hasTemp = Number.isFinite(entry.tempF);
     const tempF = hasTemp ? entry.tempF : null;
     const tempC = hasTemp
@@ -236,7 +253,9 @@ export function handoffTemperatureLog({ logEntries, now = Date.now(), acknowledg
       hasTemp &&
       (entry.tempF >= FEVER_THRESHOLD_F - 1e-9 ||
         (Number.isFinite(entry.tempC) && entry.tempC >= FEVER_THRESHOLD_C - 1e-9));
-    const t = Date.parse(entry.timestamp);
+    // Clamp a future-dated (clock-skew) timestamp to now so the row's status
+    // and displayed time agree with the resolver and the trajectory chart (F-6).
+    const t = Math.min(Date.parse(entry.timestamp), now);
     const safetyEvent = Boolean(entry.triage || entry.hypothermia);
     const status = !safetyEvent
       ? 'none'
@@ -245,13 +264,15 @@ export function handoffTemperatureLog({ logEntries, now = Date.now(), acknowledg
         : 'active';
     return {
       timestamp: entry.timestamp,
-      displayTime: formatLocalTime(entry.timestamp),
+      displayTime: formatLocalTime(t),
       tempF,
       tempC,
       hasTemp,
       tempText: hasTemp ? entry.tempF + ' F (' + tempC + ' C)' : 'No temperature recorded',
       symptom: entry.symptom || 'None',
-      note: entry.note || '',
+      // P1 F-3: truncate long notes in compact print mode so they cannot add
+      // several wrapped lines to a printed row.
+      note: compact ? truncatePrintNote(entry.note || '') : entry.note || '',
       triage: Boolean(entry.triage),
       hypothermia: Boolean(entry.hypothermia),
       fever,
@@ -269,6 +290,7 @@ export function handoffTemperatureLog({ logEntries, now = Date.now(), acknowledg
 
   return {
     entries,
+    omittedCount,
     hasEntries: entries.length > 0,
     hasRecordedTemp: entries.some((e) => e.hasTemp),
     urgentCount: entries.filter((e) => e.triage).length,
@@ -346,7 +368,8 @@ export function buildShiftHandoffModel(state = {}) {
   const tempLog = handoffTemperatureLog({
     logEntries,
     now: state.now,
-    acknowledgedAt: state.acknowledgedAt
+    acknowledgedAt: state.acknowledgedAt,
+    compact: Boolean(state.printCompact)
   });
   const mlNote = handoffMlNote({ redFlags, urgentState, mlProbability });
 
@@ -401,6 +424,9 @@ export function buildShiftHandoffModel(state = {}) {
     hasUserEntries,
     hasDemoEntries,
     demoDataStamp: demoStamp,
+    // P1 F-3: compact print mode renders notes as a single ellipsized inline
+    // line (no line break) so a long note cannot add wrapped lines to a row.
+    compact: Boolean(state.printCompact),
     safety,
     regimen,
     tempLog,
@@ -694,13 +720,29 @@ export function buildShiftHandoffHtml(state = {}) {
       parts.push(
         '<tr' + rowClass + '><td>' + escapeHtml(entry.displayTime) + '</td><td>' +
         escapeHtml(entry.tempText) + '</td><td>' + escapeHtml(entry.symptom) +
-        (entry.note ? '<br><span class="handoff-unread">Note: ' + escapeHtml(entry.note) +
-          (entry.unreadNote ? ' (not read by this app)' : '') + '</span>' : '') +
+        (entry.note
+          ? model.compact
+            ? '<span class="handoff-unread handoff-unread-compact"> · Note: ' + escapeHtml(entry.note) +
+              (entry.unreadNote ? ' (not read)' : '') + '</span>'
+            : '<br><span class="handoff-unread">Note: ' + escapeHtml(entry.note) +
+              (entry.unreadNote ? ' (not read by this app)' : '') + '</span>'
+          : '') +
         '</td><td>' + escapeHtml(flagText) + '</td><td>' + escapeHtml(entry.noteAssessment) +
         '</td><td>' + escapeHtml(originText) + '</td></tr>'
       );
     }
     parts.push('</table>');
+    // P1 F-3: truthful indicator when compact print mode omitted older rows so
+    // a heavy shift still fits one page. The full set stays in CSV/JSON.
+    if (model.tempLog.omittedCount > 0) {
+      parts.push(
+        '<p class="handoff-empty"><strong>+ ' +
+        escapeHtml(model.tempLog.omittedCount) +
+        ' earlier ' +
+        (model.tempLog.omittedCount === 1 ? 'check' : 'checks') +
+        ' in the CSV/JSON export</strong></p>'
+      );
+    }
     if (!model.tempLog.hasRecordedTemp) {
       parts.push('<p class="handoff-empty"><strong>No temperature recorded</strong> in the last 24 hours.</p>');
     }

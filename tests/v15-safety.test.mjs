@@ -26,6 +26,7 @@ import {
   TRIAGE_BANNER,
   HYPOTHERMIA_BANNER,
   GUIDANCE_911,
+  GUIDANCE_911_HYPOTHERMIA,
   GUIDANCE_FEVER,
   GUIDANCE_HYPOTHERMIA,
   GUIDANCE_NO_FLAGS,
@@ -258,7 +259,9 @@ test('P0-3: red flags still outrank the hypothermia guard', () => {
   const r = evaluateRedFlags({ tempF: 94, chestPain: true });
   assert.equal(r.hypothermia, true);
   assert.equal(r.tier, TIER_911);
-  assert.equal(r.guidance, GUIDANCE_911);
+  // F-4: the 911 tier is preserved and the sub-95 F reading is co-mentioned
+  // alongside the 911 guidance instead of being silently masked.
+  assert.equal(r.guidance, GUIDANCE_911_HYPOTHERMIA);
 });
 
 // ---------- P1 #5: missing temperature never plots as 0 F ----------
@@ -962,8 +965,8 @@ test('v15.1 P1: print CSS wraps the quick-reference line instead of clipping it'
 
 // ---------- v15.1 P2: service worker cache bump ----------
 
-test('v16: the service worker cache is oncowarmth-v19.2-shell', () => {
+test('v19.3: the service worker cache is oncowarmth-v19.3-shell', () => {
   const sw = readRoot('sw.js');
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v19.2-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v19.3-shell'"));
   assert.ok(!sw.includes('oncowarmth-v17-shell'));
 });

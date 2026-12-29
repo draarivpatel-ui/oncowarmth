@@ -62,21 +62,24 @@ export function buildTrendSparklineModel(config = {}) {
   const cutoff = now - SPARKLINE_WINDOW_MS;
 
   // Keep only entries inside the 72-hour window with a valid timestamp,
-  // sorted oldest to newest for a left-to-right time axis.
+  // sorted oldest to newest for a left-to-right time axis. Clock-skew
+  // tolerance (F-6), matching the triage resolver, the handoff table, and the
+  // trajectory chart: a future-dated entry is clamped to now and counts as
+  // inside the window instead of disappearing from the sparkline.
   const recent = list
     .filter((entry) => {
       if (!entry) {
         return false;
       }
       const t = Date.parse(entry.timestamp);
-      return Number.isFinite(t) && t >= cutoff && t <= now;
+      return Number.isFinite(t) && Math.min(t, now) >= cutoff;
     })
     .slice()
-    .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+    .sort((a, b) => Math.min(Date.parse(a.timestamp), now) - Math.min(Date.parse(b.timestamp), now));
 
   const points = [];
   for (const entry of recent) {
-    const t = Date.parse(entry.timestamp);
+    const t = Math.min(Date.parse(entry.timestamp), now);
     const tempF = Number.isFinite(entry.tempF) ? entry.tempF : null;
     const symptom = typeof entry.symptom === 'string' ? entry.symptom : 'None';
     const coldExposure = isColdExposureSymptom(symptom);

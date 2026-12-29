@@ -118,7 +118,7 @@ test('entries exactly at the 72-hour boundary are included', () => {
   assert.equal(model.pointCount, 1);
 });
 
-test('future entries are excluded', () => {
+test('F-6: future-dated entries are clamped to now and included, matching the resolver and trajectory', () => {
   const model = buildTrendSparklineModel({
     logEntries: [
       {
@@ -130,7 +130,11 @@ test('future entries are excluded', () => {
     ],
     now: NOW
   });
-  assert.equal(model.pointCount, 0);
+  // A clock-skew future entry is no longer dropped: it counts as now so every
+  // surface (resolver, handoff, sparkline, trajectory) agrees it is present.
+  assert.equal(model.pointCount, 1);
+  assert.equal(model.points[0].timeMs, NOW, 'future timestamp is clamped to now');
+  assert.equal(model.points[0].hoursAgo, 0);
 });
 
 test('entries with invalid timestamps are excluded', () => {

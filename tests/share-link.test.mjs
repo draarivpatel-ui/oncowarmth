@@ -20,6 +20,7 @@ import {
 } from '../src/engine/share-link.js';
 import { PRESETS } from '../src/engine/presets.js';
 import { CHECKLIST_MAX_MASK } from '../src/engine/readiness-checklist.js';
+import { respiratoryExposureIndex } from '../src/engine/neutropenia.js';
 
 function customPlan(overrides = {}) {
   return Object.assign(
@@ -174,6 +175,107 @@ test('extractPlanPayload reads the payload and ignores other hashes', () => {
   assert.equal(extractPlanPayload(undefined), null);
 });
 
+// ---------- Schema v5: respiratory exposure inputs, unit, and language ----------
+
+test('v5 custom plan round-trips the respiratory exposure inputs, unit, and language exactly (F-2)', () => {
+  const plan = customPlan({
+    crowdDensity: 0.9,
+    ventilation: 0.2,
+    maskTier: 'kn95',
+    humidityPct: 25,
+    oralTempUnit: 'C',
+    lang: 'es'
+  });
+  const result = decodePlan(encodePlan(plan));
+  assert.equal(result.ok, true);
+  assert.equal(result.plan.crowdDensity, 0.9);
+  assert.equal(result.plan.ventilation, 0.2);
+  assert.equal(result.plan.maskTier, 'kn95');
+  assert.equal(result.plan.humidityPct, 25);
+  assert.equal(result.plan.oralTempUnit, 'C');
+  assert.equal(result.plan.lang, 'es');
+});
+
+test('v5 share link reproduces the sender exposure index 62.1 with mask kn95, unit C, lang es (F-2)', () => {
+  // Sender: crowd 90, ventilation 20, mask kn95, humidity 25 -> index 62.1.
+  const sender = customPlan({
+    crowdDensity: 0.9,
+    ventilation: 0.2,
+    maskTier: 'kn95',
+    humidityPct: 25,
+    oralTempUnit: 'C',
+    lang: 'es'
+  });
+  const senderIndex = respiratoryExposureIndex({
+    crowdDensity: sender.crowdDensity,
+    ventilation: sender.ventilation,
+    maskTier: sender.maskTier,
+    humidityPct: sender.humidityPct
+  }).index;
+  assert.equal(senderIndex, 62.1);
+  // Fresh recipient decodes the link and recomputes the identical index.
+  const received = decodePlan(encodePlan(sender));
+  assert.equal(received.ok, true);
+  const recipientIndex = respiratoryExposureIndex({
+    crowdDensity: received.plan.crowdDensity,
+    ventilation: received.plan.ventilation,
+    maskTier: received.plan.maskTier,
+    humidityPct: received.plan.humidityPct
+  }).index;
+  assert.equal(recipientIndex, senderIndex);
+  assert.equal(recipientIndex, 62.1);
+  assert.equal(received.plan.maskTier, 'kn95');
+  assert.equal(received.plan.oralTempUnit, 'C');
+  assert.equal(received.plan.lang, 'es');
+});
+
+test('v5 preset links carry the oral-temp unit and language on the preset branch', () => {
+  const plan = customPlan({ presetId: PRESETS[0].id, oralTempUnit: 'C', lang: 'es' });
+  const result = decodePlan(encodePlan(plan));
+  assert.equal(result.ok, true);
+  assert.equal(result.plan.presetId, PRESETS[0].id);
+  assert.equal(result.plan.oralTempUnit, 'C');
+  assert.equal(result.plan.lang, 'es');
+});
+
+test('v1-v4 links decode the new fields with the neutral custom defaults (backwards compatible)', () => {
+  // A v4 custom payload (no v5 keys) still decodes, filling safe defaults.
+  const v4 = '4.p=custom&r=taxane&t=33.3&w=12.5&d=7&n=5&e=45&k=5&cl=14&c=3&y=9&l=1&h=dark';
+  const result = decodePlan(v4);
+  assert.equal(result.ok, true);
+  assert.equal(result.plan.crowdDensity, 0.4);
+  assert.equal(result.plan.ventilation, 0.5);
+  assert.equal(result.plan.maskTier, 'none');
+  assert.equal(result.plan.humidityPct, 40);
+  assert.equal(result.plan.oralTempUnit, 'F');
+  assert.equal(result.plan.lang, 'en');
+});
+
+test('v5 respiratory and view keys are rejected on a v4 payload (fail closed)', () => {
+  const base = '4.p=custom&r=taxane&t=33.3&w=12.5&d=7&n=5&e=45&k=5&cl=14&c=3&y=9&l=1&h=dark';
+  for (const extra of ['&cr=90', '&vt=20', '&m=kn95', '&hu=25', '&u=C', '&lg=es']) {
+    const result = decodePlan(base + extra);
+    assert.equal(result.ok, false, 'v4 payload carrying ' + extra + ' must be rejected');
+  }
+});
+
+test('v5 payloads with out-of-range or wrong-typed respiratory fields fail closed', () => {
+  const base = '5.p=custom&r=taxane&t=33.3&w=12.5&d=7&n=5&e=45&k=5&cl=14&c=3&y=9&l=1&h=dark&cr=90&vt=20&m=kn95&hu=25&u=C&lg=es';
+  assert.equal(decodePlan(base).ok, true, 'well-formed v5 payload decodes');
+  for (const bad of [
+    base.replace('cr=90', 'cr=101'),
+    base.replace('cr=90', 'cr=-1'),
+    base.replace('cr=90', 'cr=9.5'),
+    base.replace('vt=20', 'vt=200'),
+    base.replace('m=kn95', 'm=paper'),
+    base.replace('hu=25', 'hu=101'),
+    base.replace('u=C', 'u=K'),
+    base.replace('lg=es', 'lg=fr')
+  ]) {
+    assert.equal(decodePlan(bad).ok, false, 'bad v5 field must be rejected: ' + bad);
+  }
+});
+
 // ---------- PHI-free schema ----------
 
 test('the plan link note states links are non-identifying and never carry PHI', () => {
@@ -182,7 +284,7 @@ test('the plan link note states links are non-identifying and never carry PHI', 
 });
 
 test('an encoded payload only ever contains the allowed scenario keys', () => {
-  const allowed = new Set(['p', 'r', 't', 'w', 'd', 'n', 'e', 'k', 'cl', 'c', 'y', 'l', 'h']);
+  const allowed = new Set(['p', 'r', 't', 'w', 'd', 'n', 'e', 'k', 'cl', 'c', 'y', 'l', 'h', 'cr', 'vt', 'm', 'hu', 'u', 'lg']);
   for (const plan of [customPlan(), customPlan({ presetId: PRESETS[0].id })]) {
     const payload = encodePlan(plan);
     const body = payload.slice(payload.indexOf('.') + 1);
@@ -220,7 +322,7 @@ const HOSTILE_PAYLOADS = [
   ['v2 payload carrying the v3-only timeline cycle key', '2.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&y=5&l=0&h=light'],
   ['v3 payload missing the timeline cycle key', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&l=0&h=light'],
   ['wrong version 0', '0.p=custom&c=0&l=0&h=light'],
-  ['wrong version 5', '5.p=custom&c=0&y=1&l=0&h=light'],
+  ['wrong version 6', '6.p=custom&c=0&y=1&l=0&h=light'],
   ['v3 payload carrying the v4-only cycle length key', '3.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&cl=7&c=0&y=1&l=0&h=light'],
   ['v4 custom payload missing the cycle length key', '4.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&c=0&y=1&l=0&h=light'],
   ['bad cycle length value', '4.p=custom&r=oxaliplatin&t=28&w=15&d=3&n=4&e=45&k=5&cl=10&c=0&y=1&l=0&h=light'],

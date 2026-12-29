@@ -2719,6 +2719,19 @@ input[type='range'] {
     color: #7d1234;
   }
 
+  /* P1 F-3: in compact print mode the note renders inline as a single
+     ellipsized line (no wrap), so a 140-char note cannot add wrapped lines
+     to a row and push the call sheet past one page. The full note stays in
+     the CSV/JSON exports and the row-cap indicator discloses omissions. */
+  #print-area .handoff-unread-compact {
+    display: inline-block;
+    max-width: 92pt;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
+
   #print-area .handoff-questions {
     display: grid;
     grid-template-columns: repeat(2, 1fr);

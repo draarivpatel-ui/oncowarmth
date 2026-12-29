@@ -143,6 +143,11 @@ export const GUIDANCE_FEVER_HYPOTHERMIA =
   'Call your oncology line now. Do not take acetaminophen, ibuprofen or aspirin before talking with them. Body temperature below 95 F (35 C) also needs urgent medical attention now. Call your care team or emergency services.';
 export const GUIDANCE_ONCOLOGY_HYPOTHERMIA =
   'Call your oncology line now. Body temperature below 95 F (35 C) also needs urgent medical attention now. Call your care team or emergency services.';
+// When a 911 emergency flag co-occurs with a sub-95 F reading, the emergency
+// instruction is preserved and the low temperature is surfaced alongside it so
+// a hypothermic reading is never silently masked by the 911 wording (F-4).
+export const GUIDANCE_911_HYPOTHERMIA =
+  'Call 911 or your local emergency number now, then your oncology team. Body temperature below 95 F (35 C) also needs urgent medical attention now. Tell the dispatcher and your care team about the low reading.';
 
 // Severity tiers for the single shared triage resolver (P0-1). An
 // unacknowledged emergency-911 event is NEVER displaced by a later
@@ -229,7 +234,7 @@ export function evaluateRedFlags(input) {
   let guidance;
   let banner = null;
   if (needs911) {
-    guidance = GUIDANCE_911;
+    guidance = hypothermia ? GUIDANCE_911_HYPOTHERMIA : GUIDANCE_911;
     banner = EMERGENCY_BANNER;
   } else if (feverOrChills) {
     guidance = hypothermia ? GUIDANCE_FEVER_HYPOTHERMIA : GUIDANCE_FEVER;

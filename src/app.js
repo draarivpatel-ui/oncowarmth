@@ -151,7 +151,11 @@ const state = {
   // Unit picked on the trajectory card; null follows the planner's selector.
   trajectoryUnit: null,
   demoStep: -1,
-  freshPreset: false
+  freshPreset: false,
+  // True when the caregiver has typed planner input that a pasted plan link
+  // would wipe (F-9). Set on real form input events only; programmatic
+  // setFormValue calls never fire those events.
+  formDirty: false
 };
 
 const DEMO_STEPS = [
@@ -483,6 +487,7 @@ function applyPreset(id) {
 
   updatePersonaUi();
   state.freshPreset = true;
+  state.formDirty = false;
   renderAll();
   state.freshPreset = false;
 }
@@ -1056,6 +1061,24 @@ function displayTime(timestamp) {
     : date.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+// Format a logged entry's temperature in the log form's active C/F unit
+// (P2 F-7). A blank temperature reads "Temp not entered", never an invented
+// value. When the active unit is Celsius the stored tempC is shown (converted
+// from tempF only as a fallback for legacy rows that lack tempC).
+function logRowTempText(entry) {
+  if (entry.tempF === null || entry.tempF === undefined) {
+    return 'Temp not entered';
+  }
+  const unit = normalizeDisplayUnit(fieldValue('#log-temp-unit'));
+  if (unit === 'C') {
+    const c = Number.isFinite(entry.tempC)
+      ? entry.tempC
+      : Math.round((entry.tempF - 32) * (5 / 9) * 10) / 10;
+    return escapeHtml(c) + ' C';
+  }
+  return escapeHtml(entry.tempF) + ' F';
+}
+
 function renderLog() {
   const list = $('#log-list');
   if (!list) {
@@ -1077,8 +1100,10 @@ function renderLog() {
     list.innerHTML = state.log
       .map((entry) => {
         const when = escapeHtml(displayTime(entry.timestamp));
-        const tempText =
-          entry.tempF === null || entry.tempF === undefined ? 'Temp not entered' : escapeHtml(entry.tempF) + ' F';
+        // P2 F-7: render the logged temperature in the log form's active C/F
+        // unit instead of always Fahrenheit, so a Celsius-working caregiver
+        // sees Celsius in the log list. Falls back to F when no C value exists.
+        const tempText = logRowTempText(entry);
         const unread = entryHasUnreadNote(entry);
         // Independent provenance tag (P1 #6): demo preset examples and
         // personal observations are labeled per entry, never stamped by
@@ -1459,6 +1484,10 @@ function renderAll() {
   renderRiskStatus();
   renderTempHint(inputs);
   renderSymptomLocalAlert(inputs);
+  // P0 F-1: re-derive the #log-triage banner from the shared resolver on every
+  // render so it can never go stale against the hero, #redflag-banner, and
+  // #symptom-local-alert when a red-flag selection changes back to "None".
+  renderLogTriage(resolveLogFormTriage());
   renderHandoff();
   renderQuickReference();
   refreshTrajectory();
@@ -1560,9 +1589,12 @@ function updateLogTempHint() {
 // of numeric temperature validity. Selecting chest pain in the log form must
 // raise the 911 alert immediately, even before Add is pressed and even when
 // the temperature field holds an invalid or incomplete value.
-function handleLogFormSymptomChange() {
-  updateNotesNotice();
-  updateLogTempHint();
+//
+// Resolve the #log-triage banner from the log form's CURRENT symptom and
+// temperature together with the planner and the saved log, through the single
+// severity-first resolver (P0-1). Extracted so renderAll can re-derive the
+// same banner and it can never go stale against the shared resolver (P0 F-1).
+function resolveLogFormTriage() {
   const symptom = fieldValue('#log-symptom') || 'None';
   const flags = symptomFlags(symptom);
   const parsed = parseTemperature(fieldValue('#log-temp'), fieldValue('#log-temp-unit'));
@@ -1573,11 +1605,6 @@ function handleLogFormSymptomChange() {
     ...flags
   });
   const tier = evaluationTier(evaluation);
-  if (tier === TIER_NONE) {
-    return;
-  }
-  // Resolve together with the planner and the saved log so the alert never
-  // contradicts a higher-severity active event (P0-1).
   const plannerInputs = readInputs();
   const plannerRedFlags = evaluateRedFlags(plannerInputs.symptoms);
   const plannerTier = evaluationTier(plannerRedFlags);
@@ -1589,22 +1616,46 @@ function handleLogFormSymptomChange() {
   } else if (plannerTier !== TIER_NONE) {
     combinedCurrent = plannerRedFlags;
   }
-  const resolved = resolveActiveTriage({
+  return resolveActiveTriage({
     current: combinedCurrent,
     logEntries: state.log,
     acknowledgedAt: state.urgentAckAt
   });
+}
+
+// Show or hide the #log-triage banner from a resolver result. When nothing is
+// urgent the banner is hidden AND cleared, so deselecting a red-flag symptom
+// (for example "Chest pain or pressure" back to "None") can never leave a
+// stale 911 instruction on screen while every other surface has cleared (P0
+// F-1). Writes are skipped when the rendered state is unchanged so the
+// role="alert" region is not rewritten on every keystroke.
+function renderLogTriage(resolved) {
   const triage = $('#log-triage');
-  if (triage && resolved.urgent) {
-    triage.hidden = false;
+  if (!triage) {
+    return;
+  }
+  if (resolved && resolved.urgent) {
     const reasons = (resolved.reasons || []).join('; ');
-    triage.innerHTML =
+    const html =
       escapeHtml(resolved.banner || tierBanner(resolved.tier) || TRIAGE_BANNER) +
       '<span class="redflag-reasons">' +
       (reasons ? 'Reasons: ' + escapeHtml(reasons) + '. ' : '') +
       escapeHtml(resolved.guidance || '') +
       '</span>';
+    if (triage.hidden || triage.innerHTML !== html) {
+      triage.innerHTML = html;
+      triage.hidden = false;
+    }
+  } else if (!triage.hidden || triage.innerHTML !== '') {
+    triage.hidden = true;
+    triage.innerHTML = '';
   }
+}
+
+function handleLogFormSymptomChange() {
+  updateNotesNotice();
+  updateLogTempHint();
+  renderLogTriage(resolveLogFormTriage());
 }
 
 function handleLogSubmit(event) {
@@ -1788,7 +1839,9 @@ function fillPrintArea() {
   if (!area) {
     return;
   }
-  area.innerHTML = buildHandoffHtml(currentExportState());
+  // P1 F-3: compact print mode caps the log table and truncates notes so a
+  // heavy shift still fits one page; the live preview and exports stay full.
+  area.innerHTML = buildHandoffHtml({ ...currentExportState(), printCompact: true });
   for (const el of area.querySelectorAll('style, title, meta')) {
     el.remove();
   }
@@ -1974,12 +2027,15 @@ function trajectoryUnit() {
   return normalizeDisplayUnit(state.trajectoryUnit || fieldValue('#input-oral-temp-unit'));
 }
 
-// A real alert pauses practice, so a practice instruction can never sit
-// beside a real one. An untouched demo persona is not a real alert, but any
-// logged alert always is.
+// A live urgent alert pauses practice, so a practice instruction can never
+// sit beside a real one. This pauses on ANY active urgent state (current
+// planner symptoms OR a logged event), including an untouched demo preset
+// whose built-in symptoms raise a live banner such as the R-CHOP preset's
+// "Call Oncology Triage Line Now" (P2 F-5): the drill must not stay open
+// beside a visible call instruction, demo or not.
 function realAlertActive() {
   const urgent = state.urgentState;
-  return Boolean(urgent && urgent.urgent && (urgent.logUrgent || !isDemoData()));
+  return Boolean(urgent && urgent.urgent);
 }
 
 function drawTrajectoryChart() {
@@ -2112,7 +2168,9 @@ function fillHandoffPrintArea() {
   if (!area) {
     return;
   }
-  area.innerHTML = buildShiftHandoffHtml(currentHandoffState());
+  // P1 F-3: compact print mode caps the log table and truncates notes so a
+  // heavy shift still fits one page; the live preview and exports stay full.
+  area.innerHTML = buildShiftHandoffHtml({ ...currentHandoffState(), printCompact: true });
   for (const el of area.querySelectorAll('style, title, meta')) {
     el.remove();
   }
@@ -2198,11 +2256,12 @@ function handleHandoffDownload() {
 
 // Build the non-identifying plan object for the current session. Only
 // scenario settings and view preferences are included; never names, notes,
-// log entries, or ML scores.
+// log entries, oral temperature readings, symptoms, or ML scores.
 function currentPlan() {
   const inputs = state.inputs || readInputs();
   const preset = activePreset();
   const t = inputs.thermal;
+  const n = inputs.neutropenia;
   return {
     presetId: preset ? preset.id : null,
     regimen: t.regimen,
@@ -2210,13 +2269,22 @@ function currentPlan() {
     windMph: t.windMph,
     cycleDay: t.cycleDay,
     cycleCount: t.cycleCount,
-    cycleLength: inputs.neutropenia.cycleLength,
+    cycleLength: n.cycleLength,
     exposureMinutes: t.exposureMinutes,
     contacts: t.contacts,
+    // v5 respiratory exposure inputs (non-PHI) so a shared custom plan
+    // reproduces the sender's exact exposure index (P1 F-2).
+    crowdDensity: n.crowdDensity,
+    ventilation: n.ventilation,
+    maskTier: n.maskTier,
+    humidityPct: n.humidityPct,
     checklistMask: state.checklistMask,
     timelineCycle: state.timelineCycle,
     largeText: document.documentElement.classList.contains('large-text'),
-    theme: document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'
+    theme: document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light',
+    // v5 view preferences so the recipient sees the sender's unit and language.
+    oralTempUnit: normalizeDisplayUnit(fieldValue('#input-oral-temp-unit')),
+    lang: state.quickRefLang
   };
 }
 
@@ -2265,7 +2333,9 @@ function handlePlanCopy() {
 
 // Apply a custom (non-preset) plan onto the form. Non-encoded fields reset to
 // the neutral custom defaults via startCustom, so a loaded link never inherits
-// stale symptom or temperature values.
+// stale symptom or temperature values. v5 restores the respiratory exposure
+// inputs (crowd, ventilation, mask, humidity) so the recipient's exposure
+// index matches the sender's exactly (P1 F-2).
 function applyCustomPlan(plan) {
   startCustom();
   setFormValue('#input-temp', plan.tempF);
@@ -2279,6 +2349,10 @@ function applyCustomPlan(plan) {
   setFormChecked('#contact-refrigerated', plan.contacts.refrigeratedItem);
   setFormChecked('#contact-baremetal', plan.contacts.bareMetal);
   setFormChecked('#contact-coldair', plan.contacts.coldAirInhalation);
+  setFormValue('#input-crowd', Math.round((plan.crowdDensity ?? 0.4) * 100));
+  setFormValue('#input-ventilation', Math.round((plan.ventilation ?? 0.5) * 100));
+  setFormValue('#input-mask', plan.maskTier || 'none');
+  setFormValue('#input-humidity', plan.humidityPct ?? 40);
   applyChecklistMask(plan.checklistMask);
   applyTimelineCycle(plan.timelineCycle);
   updatePersonaUi();
@@ -2300,11 +2374,23 @@ function applyPlanFromHash() {
     return false;
   }
   const plan = result.plan;
+  // F-9: warn before a pasted plan link wipes unsaved typed planner input.
+  // On a fresh load the form is not dirty, so this only fires on hashchange
+  // in an already-edited tab.
+  if (state.formDirty) {
+    const ok = window.confirm(
+      'Applying this plan link will replace the details currently typed in the planner. Continue?'
+    );
+    if (!ok) {
+      return false;
+    }
+  }
   batchRender(() => {
-    applyTheme(plan.theme);
-    savePreference(THEME_KEY, plan.theme);
-    applyLargeText(plan.largeText);
-    savePreference(LARGE_TEXT_KEY, plan.largeText ? 'on' : 'off');
+    // F-9: a shared plan link never overwrites the recipient's own saved
+    // theme or large-text preference. The link's theme/large-text keys are
+    // still decoded for backwards compatibility but are NOT applied over the
+    // recipient's view, so opening a link leaves their personal light/dark
+    // theme and large-text settings untouched.
     if (plan.presetId) {
       applyPreset(plan.presetId);
       applyChecklistMask(plan.checklistMask);
@@ -2312,7 +2398,17 @@ function applyPlanFromHash() {
     } else {
       applyCustomPlan(plan);
     }
+    // v5: reproduce the sender's oral-temp unit and quick-ref language on both
+    // branches so the exposure index, unit, and language match exactly (F-2).
+    if (plan.oralTempUnit) {
+      setFormValue('#input-oral-temp-unit', normalizeDisplayUnit(plan.oralTempUnit));
+    }
+    if (plan.lang) {
+      state.quickRefLang = normalizeLang(plan.lang);
+      savePreference(QUICK_REF_LANG_KEY, state.quickRefLang);
+    }
   });
+  state.formDirty = false;
   return true;
 }
 
@@ -2449,18 +2545,25 @@ function bindEvents() {
   const form = $('#inputs-form');
   if (form) {
     // Any manual edit switches the persona label to Custom, then rerenders.
+    // Real user input also marks the form dirty so a pasted plan link warns
+    // before wiping unsaved typed values (F-9).
     form.addEventListener('input', () => {
+      state.formDirty = true;
       markCustom();
       renderAll();
     });
     form.addEventListener('change', () => {
+      state.formDirty = true;
       markCustom();
       renderAll();
     });
   }
   const customBtn = $('#custom-start');
   if (customBtn) {
-    customBtn.addEventListener('click', startCustom);
+    customBtn.addEventListener('click', () => {
+      startCustom();
+      state.formDirty = false;
+    });
   }
   const themeBtn = $('#theme-toggle');
   if (themeBtn) {
@@ -2512,6 +2615,14 @@ function bindEvents() {
     });
     logForm.addEventListener('change', () => {
       handleLogFormSymptomChange();
+    });
+  }
+  // P2 F-7: re-render the log list when the log form's C/F unit selector
+  // changes so every row immediately reflects the active display unit.
+  const logUnit = $('#log-temp-unit');
+  if (logUnit) {
+    logUnit.addEventListener('change', () => {
+      renderLog();
     });
   }
   // The urgent acknowledgment button lives inside the re-rendered hero, so it

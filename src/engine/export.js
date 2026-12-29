@@ -44,6 +44,46 @@ export function formatLocalTime(timestamp) {
   });
 }
 
+// P1 F-3: print-fit compaction. A heavy shift (many checks, some with long
+// notes) must still print on ONE page on US Letter and A4, so the print
+// builders cap the log table to the most recent rows and truncate long notes,
+// then show a truthful "+N earlier checks in CSV/JSON" indicator for omitted
+// rows. Safety banners always reflect the FULL log via the shared resolver,
+// and the most recent checks always print; only older rows are omitted, and
+// the full set stays in the CSV/JSON exports. These helpers are shared by the
+// Shift Handoff Card (handoff.js) and the Clinic Handoff Summary (here).
+export const PRINT_MAX_LOG_ROWS = 8;
+export const PRINT_MAX_NOTE_CHARS = 60;
+
+// Truncate a free-text note for print with a visible ellipsis so a 140-char
+// note cannot add several wrapped lines to a printed row. The app never reads
+// notes, so truncation loses no assessed content.
+export function truncatePrintNote(note) {
+  const s = typeof note === 'string' ? note : '';
+  if (s.length <= PRINT_MAX_NOTE_CHARS) {
+    return s;
+  }
+  return s.slice(0, PRINT_MAX_NOTE_CHARS).replace(/\s+$/, '') + '...';
+}
+
+// Return the most recent maxRows entries (by timestamp clamped to now, so
+// future-dated clock-skew rows count as now) plus the count of older entries
+// omitted. The kept rows preserve their input order.
+export function capPrintLogEntries(entries, now, maxRows = PRINT_MAX_LOG_ROWS) {
+  const list = Array.isArray(entries) ? entries.filter(Boolean) : [];
+  if (list.length <= maxRows) {
+    return { shown: list, omittedCount: 0 };
+  }
+  const time = (e) => {
+    const t = Date.parse(e && e.timestamp);
+    return Number.isFinite(t) ? Math.min(t, now) : 0;
+  };
+  const sorted = list.slice().sort((a, b) => time(a) - time(b));
+  const keep = new Set(sorted.slice(-maxRows));
+  const shown = list.filter((e) => keep.has(e));
+  return { shown, omittedCount: list.length - shown.length };
+}
+
 // Matches string cells whose first non-whitespace character is a spreadsheet
 // formula trigger (=, +, -, @) or a tab/CR/LF that spreadsheet apps strip before
 // parsing. Numeric JavaScript values bypass this check entirely so genuine
@@ -424,7 +464,18 @@ export function buildHandoffHtml(state) {
     demoStamp = '<p class="urgent"><strong>' + escapeHtml(DEMO_DATA_STAMP) + '</strong></p>';
   }
 
-  const logRows = logEntries
+  // P1 F-3: in compact print mode, cap the log table to the most recent rows
+  // and truncate long notes so a heavy shift still fits one page, tracking the
+  // omitted count for a truthful indicator. The full log stays in CSV/JSON.
+  const compact = Boolean(state.printCompact);
+  let logRowsSource = logEntries;
+  let logOmittedCount = 0;
+  if (compact) {
+    const capped = capPrintLogEntries(logEntries, now);
+    logRowsSource = capped.shown;
+    logOmittedCount = capped.omittedCount;
+  }
+  const logRows = logRowsSource
     .map((entry) => {
       // P1 #5 (v16): per-entry origin label in the clinic print.
       const prov = entryProvenance(entry);
@@ -438,7 +489,7 @@ export function buildHandoffHtml(state) {
         '</td><td>' +
         escapeHtml(entry.symptom) +
         '</td><td>' +
-        escapeHtml(entry.note) +
+        escapeHtml(compact ? truncatePrintNote(entry.note) : entry.note) +
         '</td><td>' +
         escapeHtml(entryTriageFlag(entry)) +
         '</td><td>' +
@@ -449,6 +500,14 @@ export function buildHandoffHtml(state) {
       );
     })
     .join('');
+  const logOmittedIndicator =
+    logOmittedCount > 0
+      ? '<p><strong>+ ' +
+        logOmittedCount +
+        ' earlier ' +
+        (logOmittedCount === 1 ? 'check' : 'checks') +
+        ' in the CSV/JSON export</strong></p>'
+      : '';
 
   const components = thermal.components || {};
   const componentRows = Object.keys(components)
@@ -544,6 +603,7 @@ export function buildHandoffHtml(state) {
     '<table><tr><th>Time</th><th>Temp F</th><th>Symptom</th><th>Note</th><th>Triage flag</th><th>Note assessment</th><th>Origin</th></tr>' +
       logRows +
       '</table>',
+    logOmittedIndicator,
     '<h2>Machine Learning Demo Note</h2>',
     '<p>' +
     escapeHtml(

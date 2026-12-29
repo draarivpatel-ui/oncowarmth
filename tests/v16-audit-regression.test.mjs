@@ -25,6 +25,7 @@ import {
   TRIAGE_BANNER,
   HYPOTHERMIA_BANNER,
   GUIDANCE_911,
+  GUIDANCE_911_HYPOTHERMIA,
   GUIDANCE_FEVER,
   GUIDANCE_ONCOLOGY,
   GUIDANCE_HYPOTHERMIA,
@@ -569,9 +570,9 @@ test('P1-8: quick reference print segments carry real localized emergency instru
 
 // ---------- SW cache bump ----------
 
-test('v16: service worker cache is oncowarmth-v19.2-shell', () => {
+test('v19.3: service worker cache is oncowarmth-v19.3-shell', () => {
   const sw = readRoot('sw.js');
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v19.2-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v19.3-shell'"));
   assert.ok(!sw.includes("const CACHE_NAME = 'oncowarmth-v17-shell'"));
 });
 
@@ -615,7 +616,8 @@ test('v18 F1: 911 still outranks hypothermia + oncology flags combined', () => {
   assert.equal(r.hypothermia, true, 'hypothermia flag is still recorded');
   assert.equal(r.tier, TIER_911, '911 tier outranks oncology and hypothermia');
   assert.equal(r.banner, EMERGENCY_BANNER, '911 banner is shown');
-  assert.equal(r.guidance, GUIDANCE_911, '911 guidance is shown');
+  // F-4: the 911 guidance co-mentions the sub-95 F reading so it is never masked.
+  assert.equal(r.guidance, GUIDANCE_911_HYPOTHERMIA, '911 guidance co-mentions hypothermia');
 });
 
 test('v18 F1: 94.2 F + shaking chills still suppresses ML estimates via hypothermia flag', () => {

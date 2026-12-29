@@ -37,6 +37,7 @@ import {
   TRIAGE_BANNER,
   HYPOTHERMIA_BANNER,
   GUIDANCE_911,
+  GUIDANCE_911_HYPOTHERMIA,
   GUIDANCE_FEVER,
   GUIDANCE_ONCOLOGY,
   GUIDANCE_HYPOTHERMIA,
@@ -754,6 +755,8 @@ export const ENGINE_TEXT_ES = {
   [TRIAGE_BANNER]: 'Llame ahora a la línea de oncología',
   [HYPOTHERMIA_BANNER]: 'Busque atención médica urgente ahora: temperatura corporal por debajo de 95 F (35 C)',
   [GUIDANCE_911]: 'Llame al 911 o a su número local de emergencias ahora, y luego a su equipo de oncología.',
+  [GUIDANCE_911_HYPOTHERMIA]:
+    'Llame al 911 o a su número local de emergencias ahora, y luego a su equipo de oncología. Una temperatura corporal por debajo de 95 F (35 C) también necesita atención médica urgente ahora. Informe al operador y a su equipo de atención sobre la lectura baja.',
   [GUIDANCE_FEVER]:
     'Llame a su línea de oncología ahora. No tome acetaminofén, ibuprofeno ni aspirina antes de hablar con ellos.',
   [GUIDANCE_ONCOLOGY]: 'Llame a su línea de oncología ahora.',
@@ -783,14 +786,19 @@ export function fill(template, values) {
   return template.replace(/\{(\w+)\}/g, (match, key) => (key in values ? String(values[key]) : match));
 }
 
-// Band label with its exact range in the shown unit. The upper edges are the
-// largest one-decimal value still inside the band.
+// Band label with its range in the shown unit. Adjacent bands SHARE their
+// boundary value so the labeled ranges are contiguous and no reading falls
+// into a gap between two labels (F-8: 99.95 F / 37.75 C previously sat
+// outside every band label). The shared boundary belongs to the upper band,
+// matching classifyBand's strict inequality (100.0 F is watch, not clear).
+// In Celsius the clear/watch boundary (100.0 F = 37.78 C) is shown at the
+// one-decimal display precision of 37.8 C.
 export function bandLabel(band, lang, unit = 'F') {
   const u = normalizeDisplayUnit(unit);
   const edges =
     u === 'C'
-      ? { low: ['35.0'], clear: ['35.0', '37.7'], watch: ['37.8', '37.9'], fever: ['38.0'] }
-      : { low: ['95.0'], clear: ['95.0', '99.9'], watch: ['100.0', '100.3'], fever: ['100.4'] };
+      ? { low: ['35.0'], clear: ['35.0', '37.8'], watch: ['37.8', '38.0'], fever: ['38.0'] }
+      : { low: ['95.0'], clear: ['95.0', '100.0'], watch: ['100.0', '100.4'], fever: ['100.4'] };
   const [a, b] = edges[band];
   return fill(TRAJECTORY_COPY[normalizeLang(lang)].bands[band], {
     a: b ? a : a + ' ' + u,
@@ -856,6 +864,7 @@ export function buildLiveStatus(model, resolved, lang) {
     const loggedLow = (resolved.activeEntries || []).some((entry) => entry && entry.hypothermia);
     const lowCovered =
       resolved.tier === TIER_HYPOTHERMIA ||
+      resolved.guidance === GUIDANCE_911_HYPOTHERMIA ||
       resolved.guidance === GUIDANCE_FEVER_HYPOTHERMIA ||
       resolved.guidance === GUIDANCE_ONCOLOGY_HYPOTHERMIA;
     return {
