@@ -64,6 +64,7 @@ const REQUIRED = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'src/app.js',
+  'src/caregiver-view.js',
   'src/charts.js',
   'src/storage.js',
   'src/trajectory-view.js',

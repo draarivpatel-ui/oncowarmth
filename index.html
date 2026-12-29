@@ -208,6 +208,10 @@
 
     <section id="log-section" class="card" aria-labelledby="log-heading">
       <h2 id="log-heading"><span class="step-number">8</span> Caregiver symptom and temperature log</h2>
+      <div id="log-demo" class="notice" hidden>
+        Entries in this profile are saved as demo examples.
+        <button type="button" id="log-custom" class="btn">Use my own details</button>
+      </div>
       <form id="log-form" class="log-form" novalidate>
         <label for="log-temp">Oral temperature
           <span class="temp-row">
@@ -241,6 +245,10 @@
       <p class="notice" id="log-notes-notice" hidden></p>
       <p class="notice storage-warning" id="storage-warning" role="alert" hidden></p>
       <div id="log-triage" class="redflag-banner" role="alert" hidden></div>
+      <nav id="log-actions" class="hero-actions log-actions" hidden aria-label="Review saved entries">
+        <a class="btn" href="#impact-hero">Back to summary</a>
+        <a class="btn" href="#handoff-section">Shift handoff</a>
+      </nav>
       <ul id="log-list" class="log-list"></ul>
       <h3>Logged oral temperatures</h3>
       <div id="chart-log" class="chart-container"></div>

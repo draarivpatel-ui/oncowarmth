@@ -428,6 +428,7 @@ main {
 }
 
 .is-urgent .impact-action {
+  margin-top: 1rem;
   background: var(--alert);
   color: var(--on-alert);
 }
@@ -476,15 +477,6 @@ main {
   display: block;
   font-size: 0.9375rem;
   line-height: 1.4;
-}
-
-.impact-urgent .figure,
-.impact-urgent .figure-note {
-  color: var(--text-high);
-}
-
-.impact-urgent .figure-note {
-  font-weight: 600;
 }
 
 /* Cycle ribbon: cold sensitivity above the days, ANC drop below */
@@ -958,7 +950,18 @@ input[type='range'] {
   margin: 1.1rem 0 0;
 }
 
+.impact-layout .hero-actions {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+
+#log-demo .btn {
+  margin: 0.3rem 0;
+}
+
 .hero-actions .btn {
+  justify-content: center;
+  text-align: center;
   display: inline-flex;
   align-items: center;
   text-decoration: none;
@@ -1907,6 +1910,20 @@ input[type='range'] {
   }
 
   .impact-action {
+    order: -2;
+  }
+
+  .hero-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+    gap: 0.5rem;
+  }
+
+  .hero-actions .btn {
+    padding-inline: 0.45rem;
+  }
+
+  .impact-layout .hero-actions {
     order: -1;
   }
 

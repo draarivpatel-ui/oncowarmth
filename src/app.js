@@ -32,6 +32,7 @@ import {
   TIER_ONCOLOGY,
   TIER_911
 } from './engine/neutropenia.js';
+import { caregiverLinks, urgentCard } from './caregiver-view.js';
 import { parseTemperature } from './engine/temperature.js';
 import {
   runDemo,
@@ -1095,6 +1096,7 @@ function renderLog() {
     acknowledgedAt: state.urgentAckAt
   });
   if (state.log.length === 0) {
+    $('#log-actions').hidden = true;
     list.innerHTML = '<li class="log-empty">No entries yet. This log is stored only in this browser.</li>';
   } else {
     list.innerHTML = state.log
@@ -1171,6 +1173,12 @@ function renderImpactHero(inputs) {
     hero.classList.toggle('is-fresh', state.freshPreset);
   }
 
+  $('#log-demo').hidden = !demoData;
+  if (urgent) {
+    container.innerHTML = urgentCard(resolved, flags, demoData);
+    return;
+  }
+
   const timeline = neutro.timeline;
   const today = risk.input.cycleDay;
   const peak = timeline.reduce((a, d) => (d.sensitivity > a.sensitivity ? d : a));
@@ -1195,24 +1203,6 @@ function renderImpactHero(inputs) {
       ', when infection precautions matter most.';
   const cycleNote = 'Textbook pattern, not a lab result.';
 
-  // "Do this now" follows the highest-severity active state from the shared
-  // resolver.
-  let actionText = topAction;
-  let secondaryText = '';
-  if (urgent && resolved.source === 'current') {
-    actionText = resolved.guidance || flags.guidance;
-    secondaryText = topAction;
-  } else if (urgent && resolved.source === 'log' && resolved.winningEntry) {
-    const latest = resolved.winningEntry;
-    const tempText =
-      latest.tempF === null || latest.tempF === undefined ? 'temperature not entered' : latest.tempF + ' F';
-    actionText =
-      'Logged emergency within the last 24 hours: ' + tempText + ', ' + (latest.symptom || 'symptom not recorded') +
-      ' at ' + displayTime(latest.timestamp) + '. If you have not spoken to the care team yet, call now.';
-    secondaryText = topAction;
-  }
-
-  const symptomText = urgent ? actionText : flags.guidance;
   const oral = flags.tempF === null ? 'Not entered' : flags.tempF + ' F';
 
   const profileLine = demoData
@@ -1229,27 +1219,19 @@ function renderImpactHero(inputs) {
     '</div>' +
     '<div class="impact-detail">' +
     '<div class="impact-action"><p><strong>Do this now:</strong> ' +
-    escapeHtml(actionText) + '</p>' +
-    (secondaryText ? '<p class="impact-secondary">' + escapeHtml(secondaryText) + '</p>' : '') +
-    (urgent
-      ? '<button type="button" id="urgent-ack" class="btn urgent-ack">I have spoken to the care team</button>'
-      : '') +
-    '</div>' +
+    escapeHtml(topAction) + '</p></div>' +
     '<dl class="impact-figures">' +
     '<div><dt>Wind chill</dt><dd><span class="figure">' + escapeHtml(risk.windChillF) + ' F</span>' +
     '<span class="figure-note">Air ' + escapeHtml(risk.input.tempF) + ' F, wind ' + escapeHtml(risk.input.windMph) + ' mph</span></dd></div>' +
     '<div><dt>Winter infection exposure</dt><dd><span class="figure">' + escapeHtml(neutro.exposureIndex.index) +
     '<small> / 100</small></span><span class="meter" aria-hidden="true"><span style="width:' +
     escapeHtml(neutro.exposureIndex.index) + '%"></span></span></dd></div>' +
-    '<div class="' + (urgent ? 'impact-urgent' : '') + '"><dt>Oral temperature</dt><dd><span class="figure">' +
-    escapeHtml(oral) + '</span><span class="figure-note">' + escapeHtml(symptomText) + '</span></dd></div>' +
+    '<div><dt>Planner oral temperature</dt><dd><span class="figure">' +
+    escapeHtml(oral) + '</span><span class="figure-note">' + escapeHtml(flags.guidance) + '</span></dd></div>' +
     '</dl>' +
     '</div>' +
+    caregiverLinks(false) +
     '</div>' +
-    '<p class="hero-actions"><a class="btn btn-primary" href="#log-section" id="log-jump">Log a symptom</a>' +
-    // Offered only when nothing is urgent, so it never competes with a call.
-    (urgent ? '' : ' <a class="btn" href="#trajectory-section" id="practice-jump">Practice an escalation</a>') +
-    '</p>' +
     '<div class="impact-cycle">' +
     '<div class="cycle-text"><h3>' + escapeHtml(cycleTitle) + '</h3><p>' + escapeHtml(cycleText) + '</p>' +
     '<p class="cycle-note">' + escapeHtml(cycleNote) + '</p></div>' +
@@ -1653,6 +1635,8 @@ function renderLogTriage(resolved) {
 }
 
 function handleLogFormSymptomChange() {
+  // A pending reading is not yet part of the summary or handoff.
+  $('#log-actions').hidden = true;
   updateNotesNotice();
   updateLogTempHint();
   renderLogTriage(resolveLogFormTriage());
@@ -1757,6 +1741,7 @@ function handleLogSubmit(event) {
   };
   const result = addEntryWithStatus(state.log, entry);
   state.log = result.entries;
+  $('#log-actions').hidden = false;
   if (!result.ok) {
     showStorageWarning(
       'Warning: browser storage rejected the write. This entry is kept for this session only and may disappear on reload.'
@@ -2565,6 +2550,13 @@ function bindEvents() {
       state.formDirty = false;
     });
   }
+  $('#log-custom').addEventListener('click', () => {
+    // Use the same clean planner as section 1. Keep the log and its pending entry.
+    if (!isDemoData()) return;
+    startCustom();
+    state.formDirty = false;
+    $('#log-temp').focus();
+  });
   const themeBtn = $('#theme-toggle');
   if (themeBtn) {
     themeBtn.addEventListener('click', () => {

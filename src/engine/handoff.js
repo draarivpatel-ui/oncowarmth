@@ -156,8 +156,10 @@ export function handoffSafetyBanner({
     return {
       tier: 'monitor',
       urgent: false,
-      banner: 'Monitor: temperature not entered',
-      guidance: GUIDANCE_TEMP_MISSING,
+      banner: 'Planner temperature not entered',
+      guidance: Array.isArray(logEntries) && logEntries.length
+        ? 'Fever was not assessed in the planner. See the log below for saved readings.'
+        : GUIDANCE_TEMP_MISSING,
       reasons: [],
       source: 'none'
     };
