@@ -100,7 +100,7 @@ Engineering verification: **1778 deterministic Node tests pass** (`npm test`) an
 
 ## AI disclosure
 
-AI coding tools wrote most of the code and tests under Aariv's direction. All measured results in this pack were produced by executing the project's own engines and test suite, not estimated; clinical thresholds and trial figures come from the cited publications. The ML model is trained exclusively on seeded synthetic data generated in code; no real patient data was used at any point.
+AI coding tools wrote most of the code and tests. All measured results in this pack were produced by executing the project's own engines and test suite, not estimated; clinical thresholds and trial figures come from the cited publications. The ML model is trained exclusively on seeded synthetic data generated in code; no real patient data was used at any point.
 
 ## What we would do next
 

@@ -268,7 +268,7 @@ All data stays on the device. The only persistence is `localStorage` (caregiver 
 
 ## AI disclosure
 
-AI coding tools wrote most of the code and tests under Aariv's direction. Every measured result in this README comes from running the project's own engines, test suite, and static checks; clinical thresholds and trial figures come from the publications cited above.
+AI coding tools wrote most of the code and tests. Every measured result in this README comes from running the project's own engines, test suite, and static checks; clinical thresholds and trial figures come from the publications cited above.
 
 ## License
 
