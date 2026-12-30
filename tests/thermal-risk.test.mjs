@@ -740,3 +740,133 @@ test('computeThermalRisk carries the regimen through to the result input', () =>
   assert.equal(r.input.regimen, 'taxane');
   assert.equal(r.sensitivity.regimen, 'taxane');
 });
+
+// ---------- P2 (v19.5): extreme finite inputs never yield NaN ----------
+// Extreme finite values (1e308, Number.MAX_VALUE) overflow the raw NWS wind
+// chill formula to Infinity, and 0 * Infinity then produced NaN in windChillF
+// and in the risk score. windChillF now falls back to the air temperature
+// whenever the raw value or the blend is non-finite, and round1 no longer
+// overflows when scaling by 10.
+
+test('windChillF stays finite for extreme finite inputs (1e308)', () => {
+  const wc = windChillF(1e308, 1e308);
+  assert.ok(Number.isFinite(wc), 'windChillF returned ' + wc);
+  assert.equal(wc, 1e308, 'non-finite raw must fall back to the air temperature');
+});
+
+test('windChillF stays finite for Number.MAX_VALUE inputs', () => {
+  const wc = windChillF(Number.MAX_VALUE, Number.MAX_VALUE);
+  assert.ok(Number.isFinite(wc), 'windChillF returned ' + wc);
+});
+
+test('windChillF stays finite for extreme negative tempF with strong wind', () => {
+  const wc = windChillF(-1e308, 1e308);
+  assert.ok(Number.isFinite(wc), 'windChillF returned ' + wc);
+});
+
+test('windChillF keeps ordinary values exact after the finite guard', () => {
+  assert.equal(windChillF(40, 10), Math.min(40, 40 + 1 * (nwsWindChillF(40, 10) - 40)));
+  assert.equal(windChillF(70, 0), 70);
+});
+
+test('round1 returns extreme finite values unchanged instead of overflowing', () => {
+  assert.equal(round1(1e308), 1e308);
+  assert.equal(round1(Number.MAX_VALUE), Number.MAX_VALUE);
+  assert.equal(round1(-1e308), -1e308);
+});
+
+test('round1 keeps ordinary one-decimal rounding after the finite guard', () => {
+  assert.equal(round1(1.24), 1.2);
+  assert.equal(round1(1.25), 1.3);
+  assert.equal(round1(-2.26), -2.3);
+  assert.equal(round1(98.66), 98.7);
+});
+
+test('computeThermalRisk never returns NaN score or windChillF for 1e308 inputs', () => {
+  const r = computeThermalRisk({ ...WARM_CALM, tempF: 1e308, windMph: 1e308 });
+  assert.ok(Number.isFinite(r.score), 'score was ' + r.score);
+  assert.ok(Number.isFinite(r.windChillF), 'windChillF was ' + r.windChillF);
+  assert.ok(!Number.isNaN(r.score) && !Number.isNaN(r.windChillF));
+  assert.ok(['Low', 'Moderate', 'Elevated', 'High'].includes(r.band));
+});
+
+test('computeThermalRisk never returns NaN for Number.MAX_VALUE inputs', () => {
+  const r = computeThermalRisk({ ...WARM_CALM, tempF: Number.MAX_VALUE, windMph: Number.MAX_VALUE });
+  assert.ok(Number.isFinite(r.score), 'score was ' + r.score);
+  assert.ok(Number.isFinite(r.windChillF), 'windChillF was ' + r.windChillF);
+});
+
+test('computeThermalRisk never returns NaN for extreme negative finite inputs', () => {
+  const r = computeThermalRisk({ ...WARM_CALM, tempF: -1e308, windMph: 1e308 });
+  assert.ok(Number.isFinite(r.score), 'score was ' + r.score);
+  assert.ok(Number.isFinite(r.windChillF), 'windChillF was ' + r.windChillF);
+});
+
+test('computeThermalRisk still falls back to defaults for non-finite inputs', () => {
+  const r = computeThermalRisk({ ...WARM_CALM, tempF: NaN, windMph: Infinity });
+  assert.equal(r.input.tempF, 40);
+  assert.equal(r.input.windMph, 5);
+  assert.ok(Number.isFinite(r.score));
+  assert.ok(Number.isFinite(r.windChillF));
+});
+
+// ---------- P2 follow-up (v19.5): extreme finite inputs never leak Infinity ----------
+// (tempF - 32) * 5 overflowed to Infinity for extreme finite inputs (for
+// example 1e308) even though the true Celsius result is finite, which leaked
+// Infinity into windChillC and the tempC / windChillC result fields.
+// fahrenheitToCelsius now recomputes in a non-overflowing order in that case
+// only, so ordinary values keep their exact previous results.
+
+test('fahrenheitToCelsius stays finite for 1e308', () => {
+  const c = fahrenheitToCelsius(1e308);
+  assert.ok(Number.isFinite(c), 'fahrenheitToCelsius returned ' + c);
+});
+
+test('fahrenheitToCelsius stays finite for Number.MAX_VALUE and -1e308', () => {
+  assert.ok(Number.isFinite(fahrenheitToCelsius(Number.MAX_VALUE)));
+  assert.ok(Number.isFinite(fahrenheitToCelsius(-1e308)));
+  assert.ok(Number.isFinite(fahrenheitToCelsius(-Number.MAX_VALUE)));
+});
+
+test('fahrenheitToCelsius keeps ordinary values exact after the overflow guard', () => {
+  assert.equal(fahrenheitToCelsius(32), 0);
+  assert.equal(fahrenheitToCelsius(212), 100);
+  assert.equal(fahrenheitToCelsius(-40), -40);
+  assert.ok(Math.abs(fahrenheitToCelsius(98.6) - 37) < 1e-9);
+});
+
+test('fahrenheitToCelsius still passes non-finite inputs through', () => {
+  assert.ok(Number.isNaN(fahrenheitToCelsius(NaN)));
+  assert.equal(fahrenheitToCelsius(Infinity), Infinity);
+  assert.equal(fahrenheitToCelsius(-Infinity), -Infinity);
+});
+
+test('windChillC stays finite for extreme finite inputs', () => {
+  assert.ok(Number.isFinite(windChillC(1e308, 1e308)));
+  assert.ok(Number.isFinite(windChillC(Number.MAX_VALUE, Number.MAX_VALUE)));
+  assert.ok(Number.isFinite(windChillC(-1e308, 1e308)));
+});
+
+test('windChillC keeps ordinary values exact after the overflow guard', () => {
+  assert.ok(Math.abs(windChillC(30, 15) - fahrenheitToCelsius(windChillF(30, 15))) < 1e-9);
+});
+
+test('computeThermalRisk tempC and windChillC stay finite for 1e308 inputs', () => {
+  const r = computeThermalRisk({ ...WARM_CALM, tempF: 1e308, windMph: 1e308 });
+  assert.ok(Number.isFinite(r.tempC), 'tempC was ' + r.tempC);
+  assert.ok(Number.isFinite(r.windChillC), 'windChillC was ' + r.windChillC);
+  assert.ok(Number.isFinite(r.score), 'score was ' + r.score);
+});
+
+test('computeThermalRisk tempC and windChillC stay finite for Number.MAX_VALUE inputs', () => {
+  const r = computeThermalRisk({ ...WARM_CALM, tempF: Number.MAX_VALUE, windMph: Number.MAX_VALUE });
+  assert.ok(Number.isFinite(r.tempC), 'tempC was ' + r.tempC);
+  assert.ok(Number.isFinite(r.windChillC), 'windChillC was ' + r.windChillC);
+  assert.ok(Number.isFinite(r.score), 'score was ' + r.score);
+});
+
+test('computeThermalRisk tempC and windChillC stay finite for extreme negative inputs', () => {
+  const r = computeThermalRisk({ ...WARM_CALM, tempF: -1e308, windMph: 1e308 });
+  assert.ok(Number.isFinite(r.tempC), 'tempC was ' + r.tempC);
+  assert.ok(Number.isFinite(r.windChillC), 'windChillC was ' + r.windChillC);
+});

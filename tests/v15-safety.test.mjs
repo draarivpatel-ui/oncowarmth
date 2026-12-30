@@ -965,8 +965,8 @@ test('v15.1 P1: print CSS wraps the quick-reference line instead of clipping it'
 
 // ---------- v15.1 P2: service worker cache bump ----------
 
-test('v19.4: the service worker cache is oncowarmth-v19.4-shell', () => {
+test('v19.5: the service worker cache is oncowarmth-v19.5-shell', () => {
   const sw = readRoot('sw.js');
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v19.4-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v19.5-shell'"));
   assert.ok(!sw.includes('oncowarmth-v17-shell'));
 });

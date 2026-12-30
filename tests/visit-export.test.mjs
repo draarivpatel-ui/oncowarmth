@@ -98,6 +98,91 @@ test('neutralizeCsvCell applies RFC 4180 quoting after neutralization', () => {
   assert.ok(result.includes('""evil""'));
 });
 
+// ---------- CSV full-width formula trigger neutralization (P1, v19.5) ----------
+// Spreadsheet apps normalize the full-width forms U+FF0B (+), U+FF0D (-),
+// U+FF1D (=), and U+FF20 (@) to their ASCII equivalents before parsing, so
+// they are formula triggers too and must earn the apostrophe prefix.
+
+test('neutralizeCsvCell prefixes full-width plus (U+FF0B) with an apostrophe', () => {
+  assert.equal(neutralizeCsvCell('\uFF0B1+1'), "'\uFF0B1+1");
+});
+
+test('neutralizeCsvCell prefixes full-width minus (U+FF0D) with an apostrophe', () => {
+  assert.equal(neutralizeCsvCell('\uFF0D1+1'), "'\uFF0D1+1");
+});
+
+test('neutralizeCsvCell prefixes full-width equals (U+FF1D) with an apostrophe', () => {
+  assert.equal(neutralizeCsvCell('\uFF1D1+1'), "'\uFF1D1+1");
+});
+
+test('neutralizeCsvCell prefixes full-width at (U+FF20) with an apostrophe', () => {
+  assert.equal(neutralizeCsvCell('\uFF20cmd'), "'\uFF20cmd");
+});
+
+test('neutralizeCsvCell prefixes full-width triggers after leading whitespace', () => {
+  assert.equal(neutralizeCsvCell('  \uFF0Bcmd'), "'  \uFF0Bcmd");
+  assert.equal(neutralizeCsvCell('\t\uFF1D1+1'), "'\t\uFF1D1+1");
+});
+
+test('neutralizeCsvCell does not prefix full-width characters mid-string', () => {
+  assert.equal(neutralizeCsvCell('a\uFF0Bb and c\uFF1Dd'), 'a\uFF0Bb and c\uFF1Dd');
+});
+
+test('visit summary CSV neutralizes full-width plus (U+FF0B) in symptoms and timestamp', () => {
+  const csv = buildVisitSummaryCsv({
+    ...SAMPLE_CONFIG,
+    logEntries: [
+      { timestamp: '\uFF0B1+1', tempF: 98.6, symptom: '\uFF0BSUM(1,2)', triage: false }
+    ]
+  });
+  assert.ok(csv.includes("'\uFF0B1+1"), 'timestamp cell must be prefixed');
+  assert.ok(csv.includes("'\uFF0BSUM(1,2)"), 'symptoms cell must be prefixed');
+});
+
+test('visit summary CSV neutralizes full-width minus (U+FF0D) in symptoms and timestamp', () => {
+  const csv = buildVisitSummaryCsv({
+    ...SAMPLE_CONFIG,
+    logEntries: [
+      { timestamp: '\uFF0D1+1', tempF: 98.6, symptom: '\uFF0D2+2', triage: false }
+    ]
+  });
+  assert.ok(csv.includes("'\uFF0D1+1"), 'timestamp cell must be prefixed');
+  assert.ok(csv.includes("'\uFF0D2+2"), 'symptoms cell must be prefixed');
+});
+
+test('visit summary CSV neutralizes full-width equals (U+FF1D) in symptoms and timestamp', () => {
+  const csv = buildVisitSummaryCsv({
+    ...SAMPLE_CONFIG,
+    logEntries: [
+      { timestamp: '\uFF1D1+1', tempF: 98.6, symptom: '\uFF1DCMD', triage: false }
+    ]
+  });
+  assert.ok(csv.includes("'\uFF1D1+1"), 'timestamp cell must be prefixed');
+  assert.ok(csv.includes("'\uFF1DCMD"), 'symptoms cell must be prefixed');
+});
+
+test('visit summary CSV neutralizes full-width at (U+FF20) in symptoms and timestamp', () => {
+  const csv = buildVisitSummaryCsv({
+    ...SAMPLE_CONFIG,
+    logEntries: [
+      { timestamp: '\uFF20cmd', tempF: 98.6, symptom: '\uFF20eval', triage: false }
+    ]
+  });
+  assert.ok(csv.includes("'\uFF20cmd"), 'timestamp cell must be prefixed');
+  assert.ok(csv.includes("'\uFF20eval"), 'symptoms cell must be prefixed');
+});
+
+test('visit summary CSV keeps numeric tempF untouched when symptoms carry full-width triggers', () => {
+  const csv = buildVisitSummaryCsv({
+    ...SAMPLE_CONFIG,
+    logEntries: [
+      { timestamp: '2027-01-04T09:00:00.000Z', tempF: -2.5, symptom: '\uFF0B1+1', triage: false }
+    ]
+  });
+  assert.ok(csv.includes("'\uFF0B1+1"));
+  assert.ok(csv.includes(',-2.5,'), 'numeric tempF must stay numeric and unprefixed');
+});
+
 // ---------- Model building ----------
 
 test('model carries only allowlisted session fields', () => {

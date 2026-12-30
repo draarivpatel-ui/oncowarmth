@@ -49,7 +49,10 @@ export const VISIT_SUMMARY_CSV_HEADER =
 // before parsing. Numeric JavaScript values bypass this check entirely.
 // LF is included in the trigger class (P2 fix): a leading line feed followed
 // by ordinary text still earns the apostrophe prefix.
-const CSV_FORMULA_TRIGGER = /^[\t\r\n ]*[=+\-@\t\r\n]/;
+// The full-width forms U+FF0B, U+FF0D, U+FF1D, and U+FF20 are included
+// (P1, v19.5): spreadsheet apps normalize them to ASCII before parsing, so
+// they must earn the apostrophe prefix too.
+const CSV_FORMULA_TRIGGER = /^[\t\r\n ]*[=+\-@\t\r\n\uFF0B\uFF0D\uFF1D\uFF20]/;
 
 // OWASP CSV formula-injection neutralization. Numbers pass through untouched
 // so genuine numeric values (including negative temperatures) stay numeric.

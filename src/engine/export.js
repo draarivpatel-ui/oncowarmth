@@ -85,10 +85,12 @@ export function capPrintLogEntries(entries, now, maxRows = PRINT_MAX_LOG_ROWS) {
 }
 
 // Matches string cells whose first non-whitespace character is a spreadsheet
-// formula trigger (=, +, -, @) or a tab/CR/LF that spreadsheet apps strip before
-// parsing. Numeric JavaScript values bypass this check entirely so genuine
-// numbers (including negative deltas and temperatures) stay numeric.
-const CSV_FORMULA_TRIGGER = /^[\t\r\n ]*[=+\-@\t\r\n]/;
+// formula trigger (=, +, -, @, or the full-width forms U+FF0B, U+FF0D, U+FF1D,
+// U+FF20 that spreadsheet apps normalize before parsing) or a tab/CR/LF that
+// spreadsheet apps strip before parsing. Numeric JavaScript values bypass this
+// check entirely so genuine numbers (including negative deltas and
+// temperatures) stay numeric.
+const CSV_FORMULA_TRIGGER = /^\s*[=+\-@\t\r\n\uFF0B\uFF0D\uFF1D\uFF20]/;
 
 function csvEscape(value) {
   if (typeof value === 'number') {

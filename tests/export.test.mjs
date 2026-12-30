@@ -301,6 +301,91 @@ test('CSV numeric tempF stays numeric even when note is hostile', () => {
   assert.ok(!row.includes("'100.4"));
 });
 
+// ---------- CSV full-width formula trigger neutralization (P1, v19.5) ----------
+// Spreadsheet apps normalize the full-width forms U+FF0B (+), U+FF0D (-),
+// U+FF1D (=), and U+FF20 (@) into ASCII formula triggers before parsing, so
+// each one must earn the apostrophe prefix in every free-text CSV field.
+
+test('CSV neutralizes notes starting with full-width plus (U+FF0B)', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '\uFF0BSUM(1,2)', triage: false }]);
+  assert.ok(csv.includes("'\uFF0BSUM(1,2)"));
+});
+
+test('CSV neutralizes notes starting with full-width minus (U+FF0D)', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '\uFF0D1+1', triage: false }]);
+  assert.ok(csv.includes("'\uFF0D1+1"));
+});
+
+test('CSV neutralizes notes starting with full-width equals (U+FF1D)', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '\uFF1DCMD|\'/c calc\'!A1', triage: false }]);
+  assert.ok(csv.includes("'\uFF1DCMD"));
+});
+
+test('CSV neutralizes notes starting with full-width at (U+FF20)', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '\uFF20SUM(1)', triage: false }]);
+  assert.ok(csv.includes("'\uFF20SUM(1)"));
+});
+
+test('CSV neutralizes symptom values starting with full-width plus (U+FF0B)', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: '\uFF0B1+1', note: 'ok', triage: false }]);
+  assert.ok(csv.includes("'\uFF0B1+1"));
+});
+
+test('CSV neutralizes symptom values starting with full-width minus (U+FF0D)', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: '\uFF0D2+3', note: 'ok', triage: false }]);
+  assert.ok(csv.includes("'\uFF0D2+3"));
+});
+
+test('CSV neutralizes symptom values starting with full-width equals (U+FF1D)', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: '\uFF1D1+1', note: 'ok', triage: false }]);
+  assert.ok(csv.includes("'\uFF1D1+1"));
+});
+
+test('CSV neutralizes symptom values starting with full-width at (U+FF20)', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: '\uFF20eval(1)', note: 'ok', triage: false }]);
+  assert.ok(csv.includes("'\uFF20eval(1)"));
+});
+
+test('CSV neutralizes timestamp values starting with full-width plus (U+FF0B)', () => {
+  const csv = buildCsv([{ timestamp: '\uFF0B1+1', tempF: 98.6, symptom: 'None', note: 'ok', triage: false }]);
+  assert.ok(csv.includes("'\uFF0B1+1"));
+});
+
+test('CSV neutralizes timestamp values starting with full-width minus (U+FF0D)', () => {
+  const csv = buildCsv([{ timestamp: '\uFF0D1+1', tempF: 98.6, symptom: 'None', note: 'ok', triage: false }]);
+  assert.ok(csv.includes("'\uFF0D1+1"));
+});
+
+test('CSV neutralizes timestamp values starting with full-width equals (U+FF1D)', () => {
+  const csv = buildCsv([{ timestamp: '\uFF1D1+1', tempF: 98.6, symptom: 'None', note: 'ok', triage: false }]);
+  assert.ok(csv.includes("'\uFF1D1+1"));
+});
+
+test('CSV neutralizes timestamp values starting with full-width at (U+FF20)', () => {
+  const csv = buildCsv([{ timestamp: '\uFF20SUM(1)', tempF: 98.6, symptom: 'None', note: 'ok', triage: false }]);
+  assert.ok(csv.includes("'\uFF20SUM(1)"));
+});
+
+test('CSV neutralizes full-width triggers after leading whitespace', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: '  \uFF0Bcmd', triage: false }]);
+  assert.ok(csv.includes("'  \uFF0Bcmd"));
+});
+
+test('CSV does not neutralize full-width characters that are not at the start', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: 98.6, symptom: 'None', note: 'a\uFF0Bb and c\uFF1Dd', triage: false }]);
+  assert.ok(csv.includes('a\uFF0Bb and c\uFF1Dd'));
+  assert.ok(!csv.includes("'a\uFF0Bb"));
+});
+
+test('CSV keeps numeric tempF values untouched when notes carry full-width triggers', () => {
+  const csv = buildCsv([{ timestamp: 't', tempF: -2.5, symptom: 'None', note: '\uFF1D1+1', triage: false }]);
+  const lines = csv.trim().split('\n');
+  const row = lines[FIRST_DATA_ROW];
+  assert.ok(row.includes(',-2.5,'));
+  assert.ok(!row.includes("'-2.5"));
+  assert.ok(row.includes("'\uFF1D1+1"));
+});
+
 // ---------- Canonical JSON ----------
 
 test('canonicalJson sorts object keys', () => {

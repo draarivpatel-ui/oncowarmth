@@ -52,11 +52,32 @@ export function clampCycleCount(value) {
 }
 
 export function round1(value) {
-  return Math.round(value * 10) / 10;
+  // P2 (v19.5): scaling an extreme finite value (for example 1e308) by 10
+  // overflows to Infinity, which would turn a finite input into a non-finite
+  // output. Return the value unchanged when it or its scaled form is
+  // non-finite so finite inputs stay finite.
+  if (!Number.isFinite(value)) {
+    return value;
+  }
+  const scaled = value * 10;
+  if (!Number.isFinite(scaled)) {
+    return value;
+  }
+  return Math.round(scaled) / 10;
 }
 
 export function fahrenheitToCelsius(f) {
-  return ((f - 32) * 5) / 9;
+  const c = ((f - 32) * 5) / 9;
+  // P2 (v19.5): for extreme finite inputs (for example 1e308) the
+  // intermediate (f - 32) * 5 overflows to Infinity even though the true
+  // result is finite, which leaked Infinity into windChillC and tempC.
+  // Recompute in a non-overflowing order in that case only, so ordinary
+  // values keep their exact previous results. Multiplying a finite value by
+  // 5/9 cannot overflow, so the fallback is finite for every finite input.
+  if (!Number.isFinite(c) && Number.isFinite(f)) {
+    return (f - 32) * (5 / 9);
+  }
+  return c;
 }
 
 export function celsiusToFahrenheit(c) {
@@ -83,10 +104,18 @@ export function windChillF(tempF, windMph) {
   const windFactor = clamp((wind - 1) / 2, 0, 1); // 1 at or above 3 mph, 0 at 1 mph or less
   const weight = tempFactor * windFactor;
   const raw = nwsWindChillF(tempF, wind);
+  // P2 (v19.5): extreme finite inputs (for example tempF = 1e308 with strong
+  // wind) overflow the raw formula to Infinity, and 0 * Infinity then yields
+  // NaN. Fall back to the air temperature whenever the raw value is
+  // non-finite so the wind chill stays finite for every finite input.
+  if (!Number.isFinite(raw)) {
+    return tempF;
+  }
   const blended = tempF + weight * (raw - tempF);
   // Wind chill can never exceed the air temperature; the clamp only affects
   // out-of-domain blends and is continuous everywhere.
-  return Math.min(tempF, blended);
+  const result = Math.min(tempF, blended);
+  return Number.isFinite(result) ? result : tempF;
 }
 
 export function windChillC(tempF, windMph) {
