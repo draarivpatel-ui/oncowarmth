@@ -7,7 +7,7 @@
 //      infusion (cold dysesthesia: pain or tingling on touching cold items,
 //      swallowing cold liquids, or breathing cold air).
 //   2. Cumulative sensory peripheral neuropathy (tingling/numbness persisting
-//      between cycles) that rises sharply past Cycles 6-8 per published
+//      between cycles) that builds up over many cycles per published
 //      CIPN literature (N08CB / ASCO guidance already cited by OncoWarmth).
 //
 // This module is a pure deterministic planning aid. Every curve is an
@@ -79,7 +79,7 @@ export function acuteWindowIntensity(cycle) {
 // Cumulative persistent sensory neuropathy awareness (0..1).
 // Educational reference sigmoid centered near cycle 7-8, reflecting the
 // published pattern that persistent between-cycle tingling/numbness rises
-// sharply past Cycles 6-8. Not fitted to patient data.
+// builds up over many cycles. Not fitted to patient data.
 export function cumulativeNeuropathyAwareness(cycle) {
   const c = clampCycle(cycle);
   const x = c - 7.5;
@@ -381,7 +381,7 @@ export function buildCycleTimelineCaption(model) {
     lines.push(
       'The curve plots two educational reference trajectories across Cycles 1 to 12: ' +
       'the acute cold-trigger window that peaks Days 1 to 5 after each oxaliplatin infusion, ' +
-      'and cumulative persistent sensory neuropathy awareness that rises sharply past Cycles 6 to 8.'
+      'and cumulative persistent sensory neuropathy awareness that builds up over many cycles.'
     );
   } else {
     lines.push(model.nonOxaliplatinDisclosure);

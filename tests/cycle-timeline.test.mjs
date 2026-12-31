@@ -113,7 +113,7 @@ test('cumulativeNeuropathyAwareness stays in 0..1 for all 12 cycles', () => {
   }
 });
 
-test('cumulativeNeuropathyAwareness rises sharply past cycles 6-8', () => {
+test('cumulativeNeuropathyAwareness builds up over many cycles', () => {
   const c5 = cumulativeNeuropathyAwareness(5);
   const c6 = cumulativeNeuropathyAwareness(6);
   const c7 = cumulativeNeuropathyAwareness(7);
@@ -332,7 +332,7 @@ test('caption describes the timeline honestly', () => {
   assert.ok(caption.includes('Cycle 7-9 Cumulative Watch'));
   assert.ok(caption.includes(CURVE_DISCLAIMER));
   assert.ok(caption.includes('Days 1 to 5'));
-  assert.ok(caption.includes('Cycles 6 to 8'));
+  assert.ok(caption.includes('builds up over many cycles'));
 });
 
 test('caption includes the non-oxaliplatin disclosure for non-oxaliplatin regimens', () => {

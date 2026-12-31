@@ -574,7 +574,7 @@ export function buildShiftHandoffText(state = {}) {
   lines.push('Active cycle: ' + model.cycleTimeline.activeCycle + ' of 12 (' + model.cycleTimeline.activePhase.label + ')');
   if (model.cycleTimeline.isOxaliplatin) {
     lines.push('Acute cold-window intensity: ' + model.cycleTimeline.cycles[model.cycleTimeline.activeCycle - 1].acuteIntensity + ' of 100 (Days 1-5 after each infusion).');
-    lines.push('Cumulative neuropathy awareness: ' + model.cycleTimeline.cycles[model.cycleTimeline.activeCycle - 1].cumulativeAwareness + ' of 100 (rises sharply past Cycles 6-8).');
+    lines.push('Cumulative neuropathy awareness: ' + model.cycleTimeline.cycles[model.cycleTimeline.activeCycle - 1].cumulativeAwareness + ' of 100 (builds up over many cycles).');
   } else {
     lines.push(model.cycleTimeline.nonOxaliplatinDisclosure);
   }
@@ -813,7 +813,7 @@ export function buildShiftHandoffHtml(state = {}) {
     const activeEntry = model.cycleTimeline.cycles[model.cycleTimeline.activeCycle - 1];
     parts.push('<dl class="handoff-facts">');
     parts.push('<div><dt>Acute cold-window intensity</dt><dd>' + escapeHtml(activeEntry.acuteIntensity) + ' of 100 (Days 1-5 after each infusion)</dd></div>');
-    parts.push('<div><dt>Cumulative neuropathy awareness</dt><dd>' + escapeHtml(activeEntry.cumulativeAwareness) + ' of 100 (rises sharply past Cycles 6-8)</dd></div>');
+    parts.push('<div><dt>Cumulative neuropathy awareness</dt><dd>' + escapeHtml(activeEntry.cumulativeAwareness) + ' of 100 (builds up over many cycles)</dd></div>');
     parts.push('</dl>');
   } else {
     parts.push('<p class="handoff-timeline-disclosure">' + escapeHtml(model.cycleTimeline.nonOxaliplatinDisclosure) + '</p>');

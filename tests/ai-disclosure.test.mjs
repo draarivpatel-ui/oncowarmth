@@ -31,8 +31,8 @@ test('v19.6: print CSS hides the site footer so caregiver sheets stay one page',
   assert.match(printBlock, /body > \*:not\(#print-area\) \{\s*display: none !important;/);
 });
 
-test('v19.6: sw.js caches the shell as oncowarmth-v19.6-shell', () => {
+test('v19.7: sw.js caches the shell as oncowarmth-v19.7-shell', () => {
   const sw = readRoot('sw.js');
-  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v19.6-shell'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'oncowarmth-v19.7-shell'"));
   assert.ok(!sw.includes('oncowarmth-v19.5-shell'));
 });
