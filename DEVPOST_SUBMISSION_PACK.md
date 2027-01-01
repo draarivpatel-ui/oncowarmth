@@ -6,17 +6,17 @@
 - **Hackathon page:** https://codethecure-winter-hackathon.devpost.com/
 - **Live demo:** https://aariv.xyz/oncowarmth/
 - **Repository:** https://github.com/draarivpatel-ui/oncowarmth
-- **Demo video:** https://youtu.be/12cSuCscDoc
+- **Demo video:** https://youtu.be/U7x8f3HqUMg
 - **Project type:** Zero-backend, offline-first web application (plain HTML/CSS/ES modules, no build step, no runtime dependencies)
 - **License:** MIT
 
 > **Educational boundary.** OncoWarmth is an educational self-tracking and winter-comfort planning companion. It is not a medical device, not a diagnostic tool, and never replaces an oncology care team. The ANC timeline is an illustrative textbook trajectory, not a lab measurement. The ML model is a synthetic educational demonstration trained on seeded fake data, not real patients.
 
-(Word count verified by whitespace tokenization: 297 words for the abstract body below, within the 300-word limit. This annotation sits above the abstract section and is not part of the paste-able abstract block.)
+(Word count verified by whitespace tokenization: 296 words for the abstract body below, within the 300-word limit. This annotation sits above the abstract section and is not part of the paste-able abstract block.)
 
 ## Project Description Abstract (limit 300 words)
 
-OncoWarmth is a zero-backend, offline-first web companion that helps people undergoing chemotherapy plan winter days safely and communicate clearly with their care teams. In a 346-patient FOLFOX trial, 71% reported sensitivity to touching cold items and 71% to swallowing them during cycle 1, with acute symptoms peaking at day 3. Winter also brings respiratory infection risk when chemotherapy-driven neutrophil counts reach their nadir. OncoWarmth addresses both in one accessible, privacy-preserving tool that runs entirely on the patient's device.
+OncoWarmth is a zero-backend, offline-first web companion that helps people undergoing chemotherapy plan winter days and communicate clearly with their care teams. In a 346-patient FOLFOX trial, 71% reported sensitivity to touching cold items and 71% to swallowing them during cycle 1, with acute symptoms peaking at day 3. Winter also brings respiratory infection risk when chemotherapy-driven neutrophil counts reach their nadir. OncoWarmth addresses both in one accessible, privacy-preserving tool that runs entirely on the patient's device.
 
 The app computes a transparent 0-100 Thermal Trigger Risk Index from the National Weather Service wind chill formula, a regimen-gated post-infusion cold-sensitivity curve peaking on cycle days 1-5 for oxaliplatin, and contact-surface shock factors. It pairs this with an illustrative ANC nadir timeline, a winter respiratory exposure index, and a seven-flag red-flag evaluator with tiered 911 and oncology-line guidance that raises an urgent banner at 100.4 F or 38.0 C. A genuine logistic regression trains in the browser on a seeded 300-patient-day synthetic cohort and reports held-out ROC-AUC 0.9149, Brier score 0.1150, precision 0.8293, recall 0.8293, and F1 0.8293 against majority, temperature-only (0.8905), and generator-ceiling (0.9243) baselines, plus 10-bin Expected Calibration Error and bootstrap confidence intervals, all labeled a synthetic educational demonstration.
 

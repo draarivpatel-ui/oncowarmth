@@ -710,12 +710,12 @@ test('abstract word count stays within the 300-word limit', () => {
   assert.ok(match, 'abstract section not found');
   const words = match[1].trim().split(/\s+/).filter((w) => w.length > 0);
   assert.ok(words.length <= 300, 'abstract is ' + words.length + ' words, exceeds 300');
-  assert.equal(words.length, 297, 'abstract is exactly 297 words');
+  assert.equal(words.length, 296, 'abstract is exactly 296 words');
   // v18 F3: the word-count annotation lives OUTSIDE the abstract section
   // (above the abstract heading), so copy-pasting the entire abstract section
-  // is strictly 297 words with no accidental over-limit paste.
+  // is strictly 296 words with no accidental over-limit paste.
   assert.ok(!match[1].includes('Word count verified'), 'annotation must not sit inside the abstract section');
-  const annotationIdx = content.indexOf('(Word count verified by whitespace tokenization: 297 words');
+  const annotationIdx = content.indexOf('(Word count verified by whitespace tokenization: 296 words');
   const abstractHeadingIdx = content.indexOf('## Project Description Abstract');
   assert.ok(annotationIdx !== -1, 'word-count annotation missing');
   assert.ok(annotationIdx < abstractHeadingIdx, 'annotation must sit above the abstract heading');
